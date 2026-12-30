@@ -6,7 +6,7 @@ const WORDS = {
 		movement: 'Movement', line: 'Time of the recording', nothing: 'Nothing recorded on this day.', gap: 'Nothing recorded at this time.', recording: 'Recording',
 		gone: 'The camera has already deleted this video.', unreachable: 'The camera does not answer.', password: 'The camera refused the user name or the password. Check the configuration of the app.',
 		answer: 'The camera gave an answer that this app does not understand.', failed: 'The video could not be brought from the camera.', codec: 'This browser cannot play this video. If the camera records in H.265, change it to H.264.',
-		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', nologin: 'No live picture: go2rtc asks for a user name and a password. Fill in go2rtc_username and go2rtc_password in the configuration of the app.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
+		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', noname: 'No live picture: go2rtc has no "{live}". Write one of these names in "live", in the configuration of the app: {names}', nologin: 'No live picture: go2rtc asks for a user name and a password. Fill in go2rtc_username and go2rtc_password in the configuration of the app.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
 		damaged: 'This video is damaged.', nomove: 'No more movement on this day.', disk: 'Disk', free: 'free', missing: 'The disk for the copies is not there. The videos are still on the cards.',
 		system: 'The folder for the copies is on the disk of Home Assistant itself, so nothing is copied.', app: 'The app does not answer. Trying again…' },
 	pt: { prev: 'Movimento anterior', back: 'Recuar 10 segundos', play: 'Reproduzir', pause: 'Pausar', fwd: 'Avançar 10 segundos', next: 'Movimento seguinte', speed: 'Velocidade',
@@ -14,7 +14,7 @@ const WORDS = {
 		movement: 'Movimento', line: 'Hora da gravação', nothing: 'Nada gravado neste dia.', gap: 'Nada gravado a esta hora.', recording: 'Gravação',
 		gone: 'A câmara já apagou este vídeo.', unreachable: 'A câmara não responde.', password: 'A câmara recusou o utilizador ou a palavra-passe. Verifica a configuração da app.',
 		answer: 'A câmara deu uma resposta que esta app não entende.', failed: 'Não foi possível trazer o vídeo da câmara.', codec: 'Este browser não consegue abrir este vídeo. Se a câmara gravar em H.265, muda-a para H.264.',
-		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
+		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', noname: 'Sem imagem em direto: o go2rtc não tem "{live}". Na configuração da app, põe em "live" um destes nomes: {names}', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
 		damaged: 'Este vídeo está estragado.', nomove: 'Não há mais movimento neste dia.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
 		system: 'A pasta das cópias está no disco do próprio Home Assistant, por isso nada é copiado.', app: 'A app não responde. A tentar de novo…' },
 };
@@ -214,8 +214,8 @@ function goLive() {
 	if (S.day !== dayOf(now())) { S.day = dayOf(now()); $('date').value = S.day; const ask = S.ask; api(`day?cam=${S.cam.key}&date=${S.day}`).then(d => { if (ask === S.ask) { take(d); draw(); } }).catch(() => {}); }
 	const v = $('l'), Source = window.ManagedMediaSource || window.MediaSource;
 	front.hidden = true; v.hidden = false; v.muted = S.muted; busy(true); say(''); icons(); draw();
-	let reason = '';
-	const fail = () => { if (S.live && ws === socket) { busy(false); say(reason === 'login' ? T('nologin') : T('nolive') + (reason ? ` (${reason})` : '')); } };
+	let reason = '', names = null;
+	const fail = () => { if (S.live && ws === socket) { busy(false); say(names ? T('noname').replace('{live}', () => names.live).replace('{names}', () => names.names) : reason === 'login' ? T('nologin') : T('nolive') + (reason ? ` (${reason})` : '')); } };
 	const base = new URL(`api/live?cam=${S.cam.key}`, location.href); base.protocol = base.protocol.replace('http', 'ws');
 	const ws = socket = new WebSocket(base);
 	if (!Source) { fail(); return; }
@@ -241,7 +241,7 @@ function goLive() {
 		if (ws !== socket) return;
 		if (typeof e.data === 'string') {
 			const m = JSON.parse(e.data);
-			if (m.type === 'mse') { try { buffer = ms.addSourceBuffer(m.value); buffer.mode = 'segments'; buffer.addEventListener('updateend', push); push(); } catch { fail(); } } else if (m.type === 'error') { reason = String(m.value).replace(/\/\/[^/@\s]*@/g, '//').slice(0, 120); fail(); }
+			if (m.type === 'mse') { try { buffer = ms.addSourceBuffer(m.value); buffer.mode = 'segments'; buffer.addEventListener('updateend', push); push(); } catch { fail(); } } else if (m.type === 'error') { if (m.names) names = m; reason = String(m.value).replace(/\/\/[^/@\s]*@/g, '//').slice(0, 120); fail(); }
 			return;
 		}
 		if ((bytes += e.data.byteLength) > 2e7) { ws.close(); return; }

@@ -145,13 +145,15 @@ class Camera:
                         raise CameraError("gone")
                     if r.status != 200:
                         raise CameraError(f"HTTP {r.status}")
-                    size = 0
+                    size, hide = 0, HideEmpty()
                     with part.open("wb") as f:
                         async for chunk in r.content.iter_chunked(1 << 16):
                             if not size and file.endswith(".mp4") and chunk[4:8] != b"ftyp":
                                 raise CameraError("answer")
                             size += len(chunk)
-                            f.write(chunk)
+                            for whole in hide.pass_on(chunk):
+                                f.write(whole)
+                        f.write(hide.rest())
                     if not size or (r.content_length and size != r.content_length):
                         raise CameraError("incomplete")
                 part.replace(to)
@@ -160,6 +162,41 @@ class Camera:
                 raise CameraError("unreachable") from e
             finally:
                 part.unlink(missing_ok=True)
+
+
+class HideEmpty:
+    """A camera that records without sound can leave a sound track with nothing in
+    it, and then neither the browsers nor ffmpeg open the video. This renames that
+    track to "free", which players skip; nothing else changes, nor does the size."""
+
+    MOST = 4096  # an empty track has about 500 bytes
+
+    def __init__(self) -> None:
+        self.held = bytearray()
+
+    def pass_on(self, chunk: bytes) -> list[bytes]:
+        self.held += chunk
+        self.hide()
+        if len(self.held) <= self.MOST:
+            return []
+        ready = bytes(self.held[: -self.MOST])
+        del self.held[: -self.MOST]
+        return [ready]
+
+    def rest(self) -> bytes:
+        self.hide()
+        return bytes(self.held)
+
+    def hide(self) -> None:
+        at = -1
+        while (at := self.held.find(b"trak", at + 1)) >= 0:
+            size = int.from_bytes(self.held[max(0, at - 4) : at])
+            track = self.held[at - 4 : at - 4 + size]
+            if at < 4 or not 200 < size <= self.MOST or len(track) != size or track[12:16] != b"tkhd" or b"soun" not in track:
+                continue
+            sizes = track.find(b"stsz")
+            if sizes > 0 and track[sizes + 4 : sizes + 16] == bytes(12):
+                self.held[at : at + 4] = b"free"
 
 
 def clock_error(end: int, before: int, waited: float, now: float) -> int:

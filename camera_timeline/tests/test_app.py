@@ -1,11 +1,12 @@
 """python3 -m pytest tests     Made by AI (Claude)."""
 
+import os
 import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "app"))
-from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, Hour, clock_error, loads, mp4_length, slug  # noqa: E402
+sys.path[:0] = [str(Path(__file__).parents[1] / "app"), str(Path(__file__).parent)]
+from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, HideEmpty, Hour, clock_error, loads, mp4_length, slug  # noqa: E402
 from store import Store  # noqa: E402
 
 import asyncio  # noqa: E402
@@ -128,3 +129,20 @@ def test_length_of_a_video(tmp_path):
     f.write_bytes(box(b"ftyp", b"isom") + b"\0\0\0\1cut")
     assert mp4_length(f) is None
     assert mp4_length(tmp_path / "nothing") is None
+
+
+def test_empty_sound_track():
+    from fake_cameras import EMPTY
+
+    index = b"trak" + EMPTY[:200] + b"\0\0\0\x1cfree" + bytes(20)  # a cut track, and others that stay
+    full = EMPTY.replace(b"stsz" + bytes(12), b"stsz" + bytes(8) + b"\0\0\0\1")
+    video = os.urandom(150_000) + index + full + EMPTY
+    for step in (1000, 4096, 65536, 65536 * 9):
+        for cut in (0, 100, 300):
+            h, out = HideEmpty(), b""
+            data = video + bytes(cut)
+            for i in range(0, len(data), step):
+                out += b"".join(h.pass_on(data[i : i + step]))
+            out += h.rest()
+            at = len(video) - len(EMPTY)
+            assert out == video[: at + 4] + b"free" + video[at + 8 :] + bytes(cut)

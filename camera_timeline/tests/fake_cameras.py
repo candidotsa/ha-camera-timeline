@@ -5,11 +5,13 @@ Dafang firmware do. The videos show the time they were recorded at.
 
 Each camera is an address of this computer, 127.0.1.1 to 127.0.1.6, port 8800.
 User "root", password "fake". With FAKE_ODD=1 three of them are difficult: the clock
-of the garage is one hour late, the dogs are in H.265, and the workshop has a sound
+of the garage is one hour late and its videos have an
+empty sound track, the dogs are in H.265, and the workshop has a sound
 that browsers do not know. Made by AI (Claude).
 """
 
 import asyncio
+import base64
 import os
 import random
 import re
@@ -31,8 +33,24 @@ CAMS = {
     "127.0.1.5": ("garden", "yi2", "0x306030"), "127.0.1.6": ("room", "dafang", "0x603030"),
 }
 ODD = bool(os.environ.get("FAKE_ODD"))
+# the sound track of a real Yi camera that records without sound
+EMPTY = base64.b64decode(
+    "AAAB4HRyYWsAAABcdGtoZAAAAAPnWszw51rM8AAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAA"
+    "AAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAAAAAAAAAAAEAAAAAAVhtZGlhAAAAIG1kaGQAAAAA51rM8OdazPAAAD6AAAAAAFXEAAAAAAAtaGRscgAAAAAAAAAA"
+    "c291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAEDbWluZgAAABBzbWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAADHc3Ri"
+    "bAAAAGdzdHNkAAAAAAAAAAEAAABXbXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAD6AAAAAAAAzZXNkcwAAAAADgICAIgACAASAgIAUQBUAAAAAAAAAAAAAAAWAgIAC"
+    "FAgGgICAAQIAAAAYc3R0cwAAAAAAAAABAAAAAAAABAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAEAAAABAAAAFHN0c3oAAAAAAAAAAAAAAAAAAAAQc3RjbwAAAAAAAAAA")
 making: dict[Path, asyncio.Lock] = {}
 asked: dict[str, int] = {}
+
+
+def add_empty_sound(path: Path) -> None:
+    data, at = path.read_bytes(), 0
+    while data[at + 4 : at + 8] != b"moov":
+        at += int.from_bytes(data[at : at + 4])
+    size = int.from_bytes(data[at : at + 4])
+    assert at + size == len(data), "the index has to be at the end"
+    path.write_bytes(data[:at] + (size + len(EMPTY)).to_bytes(4) + data[at + 4 :] + EMPTY)
 
 
 def recorded(cam: str, minute: int) -> bool:
@@ -99,10 +117,12 @@ async def video(request: web.Request) -> web.StreamResponse:
             p = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=1280x720:r=10:d=60", "-f", "lavfi", "-i", "sine=f=300:d=60:r=16000",
                 "-vf", text + ",noise=alls=6:allf=t", "-c:v", "libx265" if ODD and cam == "dogs" else "libx264", "-preset", "ultrafast", "-b:v", "900k", "-g", "20", "-pix_fmt", "yuv420p",
-                "-c:a", *(["pcm_alaw", "-f", "mov"] if ODD and cam == "workshop" else ["aac", "-b:a", "24k"]), str(path) + ".tmp.mp4",
+                *(["-an"] if ODD and cam == "garage" else []), "-c:a", *(["pcm_alaw", "-f", "mov"] if ODD and cam == "workshop" else ["aac", "-b:a", "24k"]), str(path) + ".tmp.mp4",
                 env={**os.environ, "TZ": str(ZONE)})
             if await p.wait():
                 raise web.HTTPInternalServerError
+            if ODD and cam == "garage":
+                add_empty_sound(Path(str(path) + ".tmp.mp4"))
             Path(str(path) + ".tmp.mp4").rename(path)
     size = path.stat().st_size
     r = web.StreamResponse(headers={"Content-Type": "video/mp4"})
@@ -140,4 +160,5 @@ async def main() -> None:
     await asyncio.Event().wait()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

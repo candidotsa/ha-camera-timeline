@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Videos of cameras that record without sound, which no browser opened because the camera leaves an
+  empty sound track in them
+- When go2rtc does not know the name in `live`, the page and the log say which names it has
+
 ## 0.1.1
 
 After the first test with real cameras:

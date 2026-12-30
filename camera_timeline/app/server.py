@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import aiohttp
 from aiohttp import web
 
-from cameras import Camera, CameraError, Hour, clock_error, mp4_length, mp4_tracks
+from cameras import Camera, CameraError, HideEmpty, Hour, clock_error, mp4_length, mp4_tracks
 from store import Store
 
 DATA = Path(os.environ.get("CT_DATA", "/data"))
@@ -184,10 +184,12 @@ class App:
                     "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600",
                     "Content-Range": r.headers["Content-Range"], "Content-Length": str(r.content_length)})
                 await out.prepare(request)
+                hide = HideEmpty()
                 async for chunk in r.content.iter_chunked(1 << 16):
-                    await out.write(chunk)
+                    for ready in hide.pass_on(chunk):
+                        await out.write(ready)
                     cam.watching = time.monotonic()
-                await out.write_eof()
+                await out.write_eof(hide.rest())
                 return out
         except (aiohttp.ClientError, TimeoutError, ConnectionError) as e:
             if request.transport is None or request.transport.is_closing():
@@ -435,7 +437,7 @@ class App:
                 said = b"too slow"
             if p.returncode or not part.is_file():
                 part.unlink(missing_ok=True)
-                log.warning("video %d could not be repaired: %s", clip, said.decode(errors="replace").strip()[-200:])
+                log.warning("video %d could not be repaired: %s", clip, " / ".join(said.decode(errors="replace").splitlines()[:3])[:400])
                 raise CameraError("damaged")
             part.replace(to)
         return to
@@ -471,6 +473,14 @@ class App:
             headers["Content-Disposition"] = f'attachment; filename="{row["cam"]}_{when}.mp4"'
         return web.FileResponse(path, headers=headers)
 
+    async def streams(self, base: str, auth: aiohttp.BasicAuth | None) -> str:
+        """The names that go2rtc has. Only the names: the rest has passwords."""
+        try:
+            async with self.session.get(base + "/api/streams", auth=auth, timeout=aiohttp.ClientTimeout(total=5)) as r:
+                return ", ".join(sorted(await r.json(content_type=None))) if r.status == 200 else ""
+        except (aiohttp.ClientError, TimeoutError, ValueError, TypeError):
+            return ""
+
     async def api_live(self, request: web.Request) -> web.WebSocketResponse:
         """Live picture, from go2rtc. Only the streams of the configuration."""
         cam = self.cam(request)
@@ -491,6 +501,10 @@ class App:
                         if m.type is aiohttp.WSMsgType.TEXT:
                             if a is rtc and '"error"' in m.data:
                                 log.warning("%s: go2rtc says: %s", cam.name, re.sub(r"//[^/@\s]*@", "//", m.data)[:300])
+                                if "stream not found" in m.data and (names := await self.streams(base, auth)):
+                                    log.warning("%s: go2rtc has no \"%s\"; it has: %s", cam.name, cam.live, names)
+                                    await b.send_json({"type": "error", "value": "name", "live": cam.live, "names": names})
+                                    continue
                             await b.send_str(m.data)
                         elif m.type is aiohttp.WSMsgType.BINARY:
                             await b.send_bytes(m.data)
