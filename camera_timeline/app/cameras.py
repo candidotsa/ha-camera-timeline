@@ -56,6 +56,10 @@ class Camera:
         self.name = conf["name"]
         self.key = slug(self.name)
         self.live = conf.get("live") or ""
+        self.live_small = conf.get("live_small") or ""
+        # whether its videos have a small picture too; None is not known yet
+        self.small: bool | None = None
+        self.small_at = 0.0
         self.motion_entity = conf.get("motion_entity") or ""
         host = conf["host"].strip().removeprefix("http://").rstrip("/")
         self.base = f"http://{host}:{conf.get('port') or 80}"
@@ -232,6 +236,52 @@ def mp4_tracks(path: Path) -> str:
     except OSError:
         pass
     return "no index"
+
+
+def boxes(data: bytes, at: int, end: int):
+    """The boxes of an MP4 between two places: kind, start and end of the content."""
+    while at + 8 <= end:
+        size = int.from_bytes(data[at : at + 4])
+        if size < 8 or at + size > end:
+            return
+        yield data[at + 4 : at + 8], at + 8, at + size
+        at += size
+
+
+def small_video(path: Path) -> int | None:
+    """Yi cameras put the same picture in the file in more than one size: the number
+    of the track that is smaller than the main one, if there is one."""
+    try:
+        with path.open("rb") as f:
+            at, end = 0, path.stat().st_size
+            while True:
+                f.seek(at)
+                head = f.read(8)
+                size = int.from_bytes(head[:4])
+                if size < 8 or at + size > end:
+                    return None
+                if head[4:8] == b"moov":
+                    data = f.read(min(size - 8, 8 << 20))
+                    break
+                at += size
+    except OSError:
+        return None
+    videos = []  # track, height, pictures
+    tracks = [(a, b) for kind, a, b in boxes(data, 0, len(data)) if kind == b"trak"]
+    for number, (a, b) in enumerate(tracks):
+        track = data[a:b]
+        stsd, stsz = track.find(b"stsd"), track.find(b"stsz")
+        if b"vide" not in track or stsd < 0 or stsz < 0:
+            continue
+        videos.append((number, int.from_bytes(track[stsd + 46 : stsd + 48]), int.from_bytes(track[stsz + 12 : stsz + 16])))
+    if not videos:
+        return None
+    _, height, pictures = videos[0]
+    small = [v for v in videos[1:] if 0 < v[1] < height and v[2] > 1]
+    if not small:
+        return None
+    # one may have fewer pictures per second: the complete one is better
+    return max(small, key=lambda v: (v[2] > pictures * 0.8, v[2], -v[1]))[0]
 
 
 def mp4_length(path: Path) -> float | None:

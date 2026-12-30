@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Users: choose which cameras each person sees. The administrators see all of them, and the app is
+  now in the sidebar of everybody
+- Quality: Auto, High and Low, for mobile data
+- The size of the picture is in the corner
+
 ## 0.1.2
 
 - Videos of cameras that record without sound, which no browser opened because the camera leaves an

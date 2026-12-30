@@ -31,8 +31,37 @@ max_days: 0
 - `live` (optional): the name of the camera's stream in go2rtc, for the **Live** button.
 - `go2rtc_username` and `go2rtc_password` (optional): needed when the page of go2rtc asks for a
   password (`api: username, password` in its configuration).
+- `live_small` (optional): a second stream in go2rtc with a smaller picture. In yi-hack, set
+  **RTSP Stream** to *Both*, and add `rtsp://CAMERA/ch0_1.h264` to go2rtc with another name.
 - `motion_entity` (optional): a sensor of Home Assistant that is on when there is movement. The
   Dafang does not need it to mark the movement.
+
+## Users
+
+The administrators of Home Assistant always see all the cameras. The others see none until you add
+them:
+
+```yaml
+users:
+  - name: Mary
+    cameras: Garden, Garage
+  - name: John
+```
+
+`name` is the name or the user name that the person has in Home Assistant. Without `cameras`, the
+person sees all of them. The app is in the sidebar of everybody, but who is not in the list only
+finds a message there.
+
+## Quality
+
+The **Auto** button changes to High and Low. Low uses less mobile data:
+
+- Recordings: many Yi cameras put a 640x360 picture in each video, next to the big one, and the app
+  sends only that one. If a camera does not do it, you see the normal video.
+- Live: the stream of `live_small`, or the normal one without it.
+
+Auto is Low when the phone says that it is on mobile data. The iPhone does not say it, so there you
+have to choose. The picture that you are seeing has its size in the corner.
 
 ## Copies on a disk
 
@@ -55,6 +84,6 @@ At 2000 kbps, each camera needs about 22 GB a day.
 - The last minute appears when the camera finishes it.
 - The arrows move 10 seconds (one minute with Shift), and the space bar plays and pauses.
 - The times are the ones of Home Assistant. The cameras must be in the same time zone.
-- Only administrators see the app in the sidebar.
+- The administrators of Home Assistant see all the cameras, and the others only what `users` gives them.
 - The app only reads the cameras. It never deletes anything from their cards.
 - H.265 recordings only play in some browsers.

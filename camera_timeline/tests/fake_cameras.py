@@ -113,10 +113,12 @@ async def video(request: web.Request) -> web.StreamResponse:
     path.parent.mkdir(parents=True, exist_ok=True)
     async with making.setdefault(path, asyncio.Lock()):
         if not path.exists():
+            # as the real Yi cameras, which put the same picture in two sizes
             text = f"drawtext=text='{cam}  %{{pts\\:localtime\\:{m}\\:%H\\\\\\:%M\\\\\\:%S}}':fontsize=44:fontcolor=white:x=(w-tw)/2:y=(h-th)/2"
             p = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=1280x720:r=10:d=60", "-f", "lavfi", "-i", "sine=f=300:d=60:r=16000",
-                "-vf", text + ",noise=alls=6:allf=t", "-c:v", "libx265" if ODD and cam == "dogs" else "libx264", "-preset", "ultrafast", "-b:v", "900k", "-g", "20", "-pix_fmt", "yuv420p",
+                "-filter_complex", f"[0:v]{text},noise=alls=6:allf=t" + ("[a]" if kind == "dafang" else ",split[a][b];[b]scale=640:360[c]"),
+                "-map", "[a]", *([] if kind == "dafang" else ["-map", "[c]"]), "-map", "1:a", "-c:v", "libx265" if ODD and cam == "dogs" else "libx264", "-preset", "ultrafast", "-b:v:0", "900k", "-b:v:1", "200k", "-g", "20", "-pix_fmt", "yuv420p",
                 *(["-an"] if ODD and cam == "garage" else []), "-c:a", *(["pcm_alaw", "-f", "mov"] if ODD and cam == "workshop" else ["aac", "-b:a", "24k"]), str(path) + ".tmp.mp4",
                 env={**os.environ, "TZ": str(ZONE)})
             if await p.wait():

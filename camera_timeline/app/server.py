@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import aiohttp
 from aiohttp import web
 
-from cameras import Camera, CameraError, HideEmpty, Hour, clock_error, mp4_length, mp4_tracks
+from cameras import Camera, CameraError, HideEmpty, Hour, clock_error, mp4_length, mp4_tracks, small_video
+from people import People
 from store import Store
 
 DATA = Path(os.environ.get("CT_DATA", "/data"))
@@ -45,6 +46,7 @@ class App:
         self.store = Store(str(DATA / "timeline.db"))
         self.cams: dict[str, Camera] = {}
         self.getting: dict[int, asyncio.Task] = {}
+        self.making: dict[str, asyncio.Task] = {}
         self.history: dict[tuple, tuple[float, list]] = {}
         self.disk_error = ""
         self.tasks: list[asyncio.Task] = []
@@ -64,6 +66,7 @@ class App:
             self.tasks.append(asyncio.create_task(self.for_ever(self.look, cam)))
             if self.copy_to:
                 self.tasks.append(asyncio.create_task(self.for_ever(self.copy, cam)))
+        self.people = People(self.conf.get("users"), self.session, {k: c.name for k, c in self.cams.items()})
         if self.copy_to:
             self.check_disk()
             self.tasks.append(asyncio.create_task(self.for_ever(self.adopt)))
@@ -71,9 +74,9 @@ class App:
         log.info("%d cameras, %s", len(self.cams), f"copies to {self.copy_to}" if self.copy_to else "no copies")
 
     async def stop(self, _app: web.Application) -> None:
-        for t in [*self.tasks, *self.getting.values()]:
+        for t in [*self.tasks, *self.getting.values(), *self.making.values()]:
             t.cancel()
-        await asyncio.gather(*self.tasks, *self.getting.values(), return_exceptions=True)
+        await asyncio.gather(*self.tasks, *self.getting.values(), *self.making.values(), return_exceptions=True)
         await self.session.close()
 
     async def for_ever(self, what, *args) -> None:
@@ -385,13 +388,32 @@ class App:
 
     def cam(self, request: web.Request) -> Camera:
         cam = self.cams.get(request.query.get("cam", ""))
-        if cam is None:
+        if cam is None or not self.may(request, cam.key):
             raise web.HTTPNotFound
         return cam
 
-    async def api_state(self, _request: web.Request) -> web.Response:
+    @staticmethod
+    def may(request: web.Request, cam: str) -> bool:
+        return request["cams"] is None or cam in request["cams"]
+
+    def clip(self, request: web.Request) -> int:
+        """The video that is asked for, if this person may see its camera."""
+        clip = int(request.match_info["id"])
+        row = self.store.one("select cam from clips where id=?", clip)
+        if row is None or not self.may(request, row["cam"]):
+            raise web.HTTPNotFound
+        return clip
+
+    async def know(self, request: web.Request) -> None:
+        """Who asks, and which cameras they may see."""
+        if "*" in ALLOWED and "X-Remote-User-Id" not in request.headers:  # only for the tests
+            request["admin"], request["cams"], request["why"] = True, None, ""
+        else:
+            request["admin"], request["cams"], request["why"] = await self.people.sees(request.headers)
+
+    async def api_state(self, request: web.Request) -> web.Response:
         disk = None
-        if self.copy_to:
+        if self.copy_to and request["admin"]:
             disk = {"error": self.disk_error}
             if self.check_disk():
                 space = shutil.disk_usage(self.copy_to)
@@ -399,10 +421,12 @@ class App:
                 disk = {"error": "", "total": space.total, "free": space.free, "videos": used}
         cams = []
         for c in self.cams.values():
+            if not self.may(request, c.key):
+                continue
             first = self.store.one("select min(start), max(start+length) from clips where cam=?", c.key)
-            cams.append({"key": c.key, "name": c.name, "live": bool(c.live), "error": c.error,
+            cams.append({"key": c.key, "name": c.name, "live": bool(c.live), "error": c.error, "small": c.small,
                          "first": first[0], "last": first[1]})
-        return web.json_response({"cameras": cams, "disk": disk, "zone": str(self.zone), "now": int(time.time())})
+        return web.json_response({"cameras": cams, "why": request["why"], "disk": disk, "zone": str(self.zone), "now": int(time.time())})
 
     async def api_day(self, request: web.Request) -> web.Response:
         cam = self.cam(request)
@@ -420,31 +444,53 @@ class App:
             "movement": await self.movement(cam, start, end),
         })
 
-    async def repaired(self, clip: int) -> Path:
-        """The same picture in a new file, with sound that all the browsers have."""
+    async def made(self, clip: int, small: bool = False) -> Path | None:
+        """The same video in a new file, with sound that all the browsers have. The
+        small one takes the small picture that the camera has put in the file: there
+        is nothing to convert, but not all the cameras do it."""
         path = await self.video(clip)
-        to = CACHE / f"{clip}r.mp4"
-        if not to.is_file():
-            part = to.with_suffix(".part")
-            p = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy",
-                "-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart", "-f", "mp4", str(part),
-                stdin=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-            try:
-                _, said = await asyncio.wait_for(p.communicate(), 60)
-            except TimeoutError:
-                p.kill()
-                said = b"too slow"
-            if p.returncode or not part.is_file():
-                part.unlink(missing_ok=True)
-                log.warning("video %d could not be repaired: %s", clip, " / ".join(said.decode(errors="replace").splitlines()[:3])[:400])
-                raise CameraError("damaged")
-            part.replace(to)
+        to = CACHE / f"{clip}{'s' if small else 'r'}.mp4"
+        if to.is_file():
+            os.utime(to)
+            return to
+        track = "v:0"
+        if small:
+            row = self.store.one("select cam from clips where id=?", clip)
+            track = small_video(path)
+            if cam := self.cams.get(row["cam"]):
+                cam.small, cam.small_at = track is not None, time.monotonic()
+            if track is None:
+                return None
+        task = self.making.get(to.name)
+        if task is None:
+            task = asyncio.create_task(self.make(path, to, f"0:{track}"))
+            self.making[to.name] = task
+            task.add_done_callback(lambda _: self.making.pop(to.name, None))
+        await asyncio.shield(task)
         return to
+
+    async def make(self, path: Path, to: Path, track: str) -> None:
+        part = to.with_suffix(".part")
+        p = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", track, "-map", "0:a:0?", "-c:v", "copy",
+            "-c:a", "aac", "-b:a", "32k", "-movflags", "+faststart", "-f", "mp4", str(part),
+            stdin=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        try:
+            _, said = await asyncio.wait_for(p.communicate(), 60)
+        except TimeoutError:
+            said = b"too slow"
+        finally:
+            if p.returncode is None:
+                p.kill()
+        if p.returncode or not part.is_file():
+            part.unlink(missing_ok=True)
+            log.warning("video %s could not be repaired: %s", to.stem, " / ".join(said.decode(errors="replace").splitlines()[:3])[:400])
+            raise CameraError("damaged")
+        part.replace(to)
 
     async def api_why(self, request: web.Request) -> web.Response:
         """A browser could not play it: say what it is, here and in the log."""
-        clip = int(request.match_info["id"])
+        clip = self.clip(request)
         row = self.store.one("select cam,file from clips where id=?", clip)
         try:
             path = await self.video(clip)
@@ -455,11 +501,22 @@ class App:
         log.warning("%s: a browser did not play %s (%s, %d KB): %s", row["cam"], row["file"], tracks, path.stat().st_size >> 10, said)
         return web.json_response({"error": "", "tracks": tracks})
 
+    def may_be_small(self, clip: int) -> bool:
+        """Without this, the videos of a camera that has only one picture would come
+        whole to the app before each one plays."""
+        cam = self.cams.get(self.store.one("select cam from clips where id=?", clip)["cam"])
+        return cam is None or cam.small is not False or time.monotonic() - cam.small_at > 3600
+
     async def api_clip(self, request: web.Request) -> web.StreamResponse:
-        clip = int(request.match_info["id"])
+        clip = self.clip(request)
         try:
-            if "repaired" in request.query:
-                return web.FileResponse(await self.repaired(clip), headers={"Content-Type": "video/mp4", "Cache-Control": "private, max-age=3600"})
+            new = None
+            if "small" in request.query and self.may_be_small(clip):
+                new = await self.made(clip, small=True)
+            elif "repaired" in request.query:
+                new = await self.made(clip)
+            if new:
+                return web.FileResponse(new, headers={"Content-Type": "video/mp4", "Cache-Control": "private, max-age=3600"})
             if "download" not in request.query and (piece := await self.piece(clip, request)):
                 return piece
             path = await self.video(clip)
@@ -487,6 +544,8 @@ class App:
         base = (self.conf.get("go2rtc_url") or "").rstrip("/")
         if not cam.live or not base:
             raise web.HTTPNotFound
+        field = "live_small" if "small" in request.query and cam.live_small else "live"
+        stream = getattr(cam, field)
         auth = None
         if self.conf.get("go2rtc_username"):
             auth = aiohttp.BasicAuth(self.conf["go2rtc_username"], self.conf.get("go2rtc_password") or "", "utf-8")
@@ -494,16 +553,16 @@ class App:
         await page.prepare(request)
         try:
             async with self.session.ws_connect(
-                base + "/api/ws", params={"src": cam.live}, auth=auth, max_msg_size=0, timeout=aiohttp.ClientWSTimeout(ws_close=3)
+                base + "/api/ws", params={"src": stream}, auth=auth, max_msg_size=0, timeout=aiohttp.ClientWSTimeout(ws_close=3)
             ) as rtc:
                 async def pass_on(a, b) -> None:
                     async for m in a:
                         if m.type is aiohttp.WSMsgType.TEXT:
                             if a is rtc and '"error"' in m.data:
                                 log.warning("%s: go2rtc says: %s", cam.name, re.sub(r"//[^/@\s]*@", "//", m.data)[:300])
-                                if "stream not found" in m.data and (names := await self.streams(base, auth)):
-                                    log.warning("%s: go2rtc has no \"%s\"; it has: %s", cam.name, cam.live, names)
-                                    await b.send_json({"type": "error", "value": "name", "live": cam.live, "names": names})
+                                if "stream not found" in m.data and request["admin"] and (names := await self.streams(base, auth)):
+                                    log.warning("%s: go2rtc has no \"%s\"; it has: %s", cam.name, stream, names)
+                                    await b.send_json({"type": "error", "value": "name", "live": stream, "field": field, "names": names})
                                     continue
                             await b.send_str(m.data)
                         elif m.type is aiohttp.WSMsgType.BINARY:
@@ -541,7 +600,14 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     app = App()
-    site = web.Application(middlewares=[guard])
+
+    @web.middleware
+    async def person(request: web.Request, handler):
+        if request.path.startswith("/api/"):
+            await app.know(request)
+        return await handler(request)
+
+    site = web.Application(middlewares=[guard, person])
     site.on_startup.append(app.start)
     site.on_cleanup.append(app.stop)
 

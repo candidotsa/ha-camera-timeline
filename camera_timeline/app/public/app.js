@@ -6,7 +6,7 @@ const WORDS = {
 		movement: 'Movement', line: 'Time of the recording', nothing: 'Nothing recorded on this day.', gap: 'Nothing recorded at this time.', recording: 'Recording',
 		gone: 'The camera has already deleted this video.', unreachable: 'The camera does not answer.', password: 'The camera refused the user name or the password. Check the configuration of the app.',
 		answer: 'The camera gave an answer that this app does not understand.', failed: 'The video could not be brought from the camera.', codec: 'This browser cannot play this video. If the camera records in H.265, change it to H.264.',
-		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', noname: 'No live picture: go2rtc has no "{live}". Write one of these names in "live", in the configuration of the app: {names}', nologin: 'No live picture: go2rtc asks for a user name and a password. Fill in go2rtc_username and go2rtc_password in the configuration of the app.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
+		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', noname: 'No live picture: go2rtc has no "{live}". Write one of these names in "{field}", in the configuration of the app: {names}', quality: 'Quality', high: 'High', low: 'Low', qauto: 'Low on mobile data, high on Wi-Fi', no: 'You have no cameras here. An administrator can add your name to the users, in the configuration of the app.', unknown: 'Home Assistant did not say who you are, so no cameras are shown. An administrator can see why in the log of the app.', nologin: 'No live picture: go2rtc asks for a user name and a password. Fill in go2rtc_username and go2rtc_password in the configuration of the app.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
 		damaged: 'This video is damaged.', nomove: 'No more movement on this day.', disk: 'Disk', free: 'free', missing: 'The disk for the copies is not there. The videos are still on the cards.',
 		system: 'The folder for the copies is on the disk of Home Assistant itself, so nothing is copied.', app: 'The app does not answer. Trying again…' },
 	pt: { prev: 'Movimento anterior', back: 'Recuar 10 segundos', play: 'Reproduzir', pause: 'Pausar', fwd: 'Avançar 10 segundos', next: 'Movimento seguinte', speed: 'Velocidade',
@@ -14,7 +14,7 @@ const WORDS = {
 		movement: 'Movimento', line: 'Hora da gravação', nothing: 'Nada gravado neste dia.', gap: 'Nada gravado a esta hora.', recording: 'Gravação',
 		gone: 'A câmara já apagou este vídeo.', unreachable: 'A câmara não responde.', password: 'A câmara recusou o utilizador ou a palavra-passe. Verifica a configuração da app.',
 		answer: 'A câmara deu uma resposta que esta app não entende.', failed: 'Não foi possível trazer o vídeo da câmara.', codec: 'Este browser não consegue abrir este vídeo. Se a câmara gravar em H.265, muda-a para H.264.',
-		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', noname: 'Sem imagem em direto: o go2rtc não tem "{live}". Na configuração da app, põe em "live" um destes nomes: {names}', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
+		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', noname: 'Sem imagem em direto: o go2rtc não tem "{live}". Na configuração da app, põe em "{field}" um destes nomes: {names}', quality: 'Qualidade', high: 'Alta', low: 'Baixa', qauto: 'Baixa em dados móveis, alta em Wi-Fi', no: 'Não tens câmaras aqui. Um administrador pode juntar o teu nome aos utilizadores, na configuração da app.', unknown: 'O Home Assistant não disse quem és, por isso não aparecem câmaras. Um administrador pode ver a razão no registo da app.', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
 		damaged: 'Este vídeo está estragado.', nomove: 'Não há mais movimento neste dia.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
 		system: 'A pasta das cópias está no disco do próprio Home Assistant, por isso nada é copiado.', app: 'A app não responde. A tentar de novo…' },
 };
@@ -24,7 +24,7 @@ const $ = id => document.getElementById(id);
 const ZOOMS = [[86400, '24 h'], [21600, '6 h'], [3600, '1 h'], [600, '10 min']];
 const SPEEDS = [1, 2, 4, 8];
 
-const S = { cams: [], cam: null, day: null, clips: [], bars: [], moves: [], at: 0, want: false, speed: 1, zoom: 21600, clip: null, live: false, muted: false, zone: 'UTC', ask: 0, repair: new Set() };
+const S = { cams: [], cam: null, day: null, clips: [], bars: [], moves: [], at: 0, want: false, speed: 1, zoom: 21600, clip: null, live: false, muted: false, zone: 'UTC', ask: 0, repair: new Set(), nosmall: new Set(), quality: 'auto' };
 let front = $('a'), rear = $('b'), offset = 0;
 const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem('ct-' + k); localStorage.setItem('ct-' + k, v); } catch { return null; } };
 
@@ -79,7 +79,7 @@ async function refresh() {
 		const s = await api('state');
 		offset = s.now - Date.now() / 1000; S.zone = s.zone;
 		const known = S.cams.map(c => c.key).join();
-		S.cams = s.cameras;
+		S.cams = s.cameras; S.why = s.why;
 		if (S.cam) S.cam = S.cams.find(c => c.key === S.cam.key) || S.cam;
 		if (known !== S.cams.map(c => c.key).join()) buttons();
 		[...$('cams').children].forEach((b, i) => { b.classList.toggle('bad', !!S.cams[i].error); b.title = S.cams[i].error ? T(WORDS.en[S.cams[i].error] ? S.cams[i].error : 'failed') : ''; });
@@ -97,7 +97,23 @@ async function refresh() {
 
 const busy = on => { $('busy').hidden = !on; };
 const say = m => { $('note').textContent = m; };
-const url = c => `api/clip/${c.id}.mp4${S.repair.has(S.cam.key) ? '?repaired' : ''}`;
+const url = c => `api/clip/${c.id}.mp4${small() && !S.nosmall.has(S.cam.key) ? '?small' : S.repair.has(S.cam.key) ? '?repaired' : ''}`;
+
+// on mobile data, the small picture; not all the phones say which network they use
+const net = navigator.connection;
+const mobile = () => !!net && (net.type === 'cellular' || net.saveData || (!['wifi', 'ethernet'].includes(net.type) && /2g|3g/.test(net.effectiveType || '')));
+const small = () => S.quality === 'low' || (S.quality === 'auto' && mobile());
+let was = null;
+function quality() {
+	const q = $('quality');
+	q.textContent = S.quality === 'auto' ? 'Auto' : T(S.quality);
+	q.title = `${T('quality')}: ${S.quality === 'auto' ? T('qauto') : T(S.quality)}`; q.setAttribute('aria-label', q.title);
+	const before = was; was = small();
+	if (before === null || before === was || !S.cam) return;
+	if (S.live) { stopLive(); goLive(); return; }
+	unload(rear);
+	if (S.clip) { const t = S.at; hold(); unload(front); seek(t); }
+}
 function hold() { for (const v of [front, rear]) v.pause(); }
 function load(v, c) { if (v.dataset.id === String(c.id)) return; v.dataset.id = c.id; v.src = url(c); v.load(); }
 function unload(v) { delete v.dataset.id; v.removeAttribute('src'); v.load(); }
@@ -147,6 +163,7 @@ async function failed(v) {
 	let r;
 	try { r = await api(`why/${c.id}?said=${encodeURIComponent(said)}`); } catch { r = { error: 'app' }; }
 	if (S.clip !== c || S.cam !== cam) return;
+	if (!r.error && small() && !S.nosmall.has(cam.key)) { S.nosmall.add(cam.key); seek(S.at); return; }
 	// the picture may be good, and the file or its sound not
 	if (!r.error && !S.repair.has(cam.key) && !/^(hvc1|hev1)/.test(r.tracks)) { S.repair.add(cam.key); seek(S.at); return; }
 	busy(false);
@@ -215,8 +232,8 @@ function goLive() {
 	const v = $('l'), Source = window.ManagedMediaSource || window.MediaSource;
 	front.hidden = true; v.hidden = false; v.muted = S.muted; busy(true); say(''); icons(); draw();
 	let reason = '', names = null;
-	const fail = () => { if (S.live && ws === socket) { busy(false); say(names ? T('noname').replace('{live}', () => names.live).replace('{names}', () => names.names) : reason === 'login' ? T('nologin') : T('nolive') + (reason ? ` (${reason})` : '')); } };
-	const base = new URL(`api/live?cam=${S.cam.key}`, location.href); base.protocol = base.protocol.replace('http', 'ws');
+	const fail = () => { if (S.live && ws === socket) { busy(false); say(names ? T('noname').replace('{live}', () => names.live).replace('{field}', () => names.field).replace('{names}', () => names.names) : reason === 'login' ? T('nologin') : T('nolive') + (reason ? ` (${reason})` : '')); } };
+	const base = new URL(`api/live?cam=${S.cam.key}${small() ? '&small' : ''}`, location.href); base.protocol = base.protocol.replace('http', 'ws');
 	const ws = socket = new WebSocket(base);
 	if (!Source) { fail(); return; }
 	ws.binaryType = 'arraybuffer';
@@ -282,7 +299,8 @@ function draw() {
 	pen.fillStyle = css('--text'); pen.fillRect(w / 2 - 1, 20, 2, h - 26);
 	pen.beginPath(); pen.moveTo(w / 2 - 6, h - 1); pen.lineTo(w / 2 + 6, h - 1); pen.lineTo(w / 2, h - 9); pen.fill();
 	$('when').textContent = S.start ? (S.live ? clock(now()) : `${parts(S.at, { day: '2-digit', month: '2-digit' })} ${clock(S.at)}`) : '';
-	$('tag').textContent = S.live ? T('live') : S.clip ? T('recording') : '';
+	const seen = (S.live ? $('l') : front).videoHeight;
+	$('tag').textContent = (S.live ? T('live') : S.clip ? T('recording') : '') + (seen && (S.live || S.clip) ? ` · ${seen}p` : '');
 	line.setAttribute('aria-valuenow', Math.round(at - S.start || 0)); line.setAttribute('aria-valuetext', clock(at));
 	line.setAttribute('aria-valuemin', 0); line.setAttribute('aria-valuemax', 86400);
 	const save = $('save');
@@ -343,6 +361,7 @@ $('prev').onclick = () => jump(-1); $('next').onclick = () => jump(1);
 $('back').onclick = () => step(-10); $('fwd').onclick = () => step(10);
 $('play').onclick = () => { if (S.live) { stopLive(); seek(S.at); } setPlay(!S.want); };
 $('speed').onclick = () => { S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; front.playbackRate = S.speed; icons(); };
+$('quality').onclick = () => { S.quality = { auto: 'high', high: 'low', low: 'auto' }[S.quality]; remember('quality', S.quality); quality(); };
 $('sound').onclick = () => { S.muted = !S.muted; front.muted = $('l').muted = S.muted; icons(); };
 $('live').onclick = () => { if (S.live) { stopLive(); if (S.clips.length) seek(S.clips.at(-1).start); } else goLive(); };
 $('full').onclick = () => { const s = $('screen'); if (document.fullscreenElement) document.exitFullscreen(); else if (s.requestFullscreen) s.requestFullscreen(); else (S.live ? $('l') : front).webkitEnterFullscreen?.(); };
@@ -366,7 +385,9 @@ $('zoom').append(...ZOOMS.map(([z, n]) => { const b = document.createElement('bu
 	icons(); setZoom(+remember('zoom') || S.zoom);
 	while (!await refresh()) { say(T('app')); await new Promise(r => setTimeout(r, 3000)); }
 	say('');
-	if (!S.cams.length) { say(T('nocams')); return; }
+	S.quality = ['auto', 'high', 'low'].includes(remember('quality')) ? remember('quality') : 'auto'; quality();
+	net?.addEventListener?.('change', quality);
+	if (!S.cams.length) { say(T(S.why || 'nocams')); return; }
 	await choose(S.cams.find(c => c.key === remember('cam')) || S.cams[0]);
 	setInterval(refresh, 30000);
 	setInterval(() => { if (S.live && !drag) draw(); }, 1000);

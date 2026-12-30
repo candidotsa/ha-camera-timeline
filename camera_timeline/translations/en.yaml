@@ -1,7 +1,10 @@
 configuration:
   cameras:
     name: Cameras
-    description: One for each camera, with the user name and password of its web page. "live" is the name of its stream in go2rtc and "motion_entity" is its motion sensor in Home Assistant; both are optional.
+    description: One for each camera, with the user name and password of its web page. "live" is the name of its stream in go2rtc and "motion_entity" is its motion sensor in Home Assistant; both are optional. "live_small" is a second stream of go2rtc with a smaller picture, for mobile data.
+  users:
+    name: Users
+    description: The administrators of Home Assistant always see all the cameras. For the others, write the name or the user name that they have in Home Assistant, and the names of their cameras separated by commas; without names they see all of them. Who is not here sees none.
   go2rtc_url:
     name: go2rtc address
     description: For the live picture. The one of the go2rtc app of Home Assistant is already there.

@@ -1,6 +1,6 @@
 # Camera Timeline — created by AI (Claude)
 name: Camera Timeline
-version: "0.1.2"
+version: "0.2.0"
 slug: camera_timeline
 description: Go back in time on your yi-hack cameras, with a timeline like the original app
 url: https://github.com/candidotsa/ha-camera-timeline
@@ -15,12 +15,14 @@ ingress_port: 8099
 ingress_stream: true
 panel_icon: mdi:history
 panel_title: Cameras
+panel_admin: false
 homeassistant_api: true
 map:
   - type: media
     read_only: false
 options:
   cameras: []
+  users: []
   go2rtc_url: http://172.30.32.1:1984
   copy_to: ""
   keep_free_percent: 10
@@ -33,7 +35,11 @@ schema:
       username: str?
       password: password?
       live: str?
+      live_small: str?
       motion_entity: str?
+  users:
+    - name: str
+      cameras: str?
   go2rtc_url: str?
   go2rtc_username: str?
   go2rtc_password: password?

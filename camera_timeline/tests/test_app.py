@@ -6,7 +6,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path[:0] = [str(Path(__file__).parents[1] / "app"), str(Path(__file__).parent)]
-from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, HideEmpty, Hour, clock_error, loads, mp4_length, slug  # noqa: E402
+from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, HideEmpty, Hour, clock_error, loads, mp4_length, slug, small_video  # noqa: E402
+from people import People  # noqa: E402
 from store import Store  # noqa: E402
 
 import asyncio  # noqa: E402
@@ -146,3 +147,61 @@ def test_empty_sound_track():
             out += h.rest()
             at = len(video) - len(EMPTY)
             assert out == video[: at + 4] + b"free" + video[at + 8 :] + bytes(cut)
+
+
+def test_small_picture(tmp_path):
+    def box(kind: bytes, data: bytes) -> bytes:
+        return (len(data) + 8).to_bytes(4) + kind + data
+
+    def track(kind: bytes, height: int, pictures: int) -> bytes:
+        entry = box(b"avc1", bytes(24) + (height * 16 // 9).to_bytes(2) + height.to_bytes(2) + bytes(50))
+        return box(b"trak", kind + box(b"stsd", bytes(4) + (1).to_bytes(4) + entry) + box(b"stsz", bytes(8) + pictures.to_bytes(4)))
+
+    def file(*tracks: bytes):
+        f = tmp_path / "x.mp4"
+        f.write_bytes(box(b"ftyp", b"isom") + box(b"mdat", b"trak" * 9) + box(b"moov", box(b"mvhd", bytes(100)) + b"".join(tracks)))
+        return f
+
+    big, small, slow, sound = track(b"vide", 1080, 1199), track(b"vide", 360, 1199), track(b"vide", 360, 300), track(b"soun", 0, 900)
+    assert small_video(file(big, small, slow, sound)) == 1  # as the real camera
+    assert small_video(file(big, sound, slow)) == 2
+    assert small_video(file(big, sound)) is None
+    assert small_video(file(big, big)) is None
+    assert small_video(file()) is None
+    assert small_video(tmp_path / "nothing") is None
+
+
+def test_who_sees_what():
+    cams = {"garage": "Garage", "back_door": "Back door"}
+    conf = [{"name": "Mary", "cameras": "back door, Attic"}, {"name": "john"}, {"name": "Ghost", "cameras": "Attic"}]
+    people = People(conf, None, cams)
+    works = True
+
+    async def ask():
+        if not works:
+            raise TimeoutError
+        people.users = {u["id"]: u for u in (
+            {"id": "a", "name": "Boss", "group_ids": ["system-admin"]}, {"id": "m", "name": "Mary", "group_ids": ["system-users"]},
+            {"id": "j", "name": "J.", "username": "john"}, {"id": "g", "name": "Ghost"}, {"id": "x", "name": "Other"},
+            {"id": "off", "name": "Boss", "is_active": False, "group_ids": ["system-admin"]})}
+
+    people.ask = ask
+
+    async def look(key, **more):
+        return await people.sees({"X-Remote-User-Id": key, **more} if key else {})
+
+    async def run():
+        nonlocal works
+        assert await look("a") == (True, None, "")
+        assert await look("m") == (False, {"back_door"}, "")
+        assert await look("j") == (False, None, "")
+        assert await look("g") == (False, set(), "no")  # a wrong name is not "all"
+        assert await look("x") == (False, set(), "no") == await look("off")
+        # the name in the request does not replace the one that Home Assistant gave
+        assert (await look("x", **{"X-Remote-User-Name": "john"}))[1] == set()
+        assert await look("") == (False, set(), "unknown") == await look("nobody")
+        works, people.users, people.read = False, {}, float("-inf")
+        assert await look("a") == (False, set(), "unknown")
+        assert await look("j", **{"X-Remote-User-Name": "john"}) == (False, None, "")
+
+    asyncio.run(run())
