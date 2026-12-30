@@ -21,6 +21,9 @@ configuration:
   max_days:
     name: Dias a guardar
     description: 0 quer dizer todos os que couberem.
+  max_hours:
+    name: Horas a guardar
+    description: Para um limite de menos de um dia, por exemplo um teste no disco do Home Assistant. Vazio ou 0 quer dizer sem limite em horas.
   allow_system_disk:
     name: Permitir cópias no disco do Home Assistant
-    description: Vem desligado, porque os vídeos enchem-no muito depressa.
+    description: Vem desligado, porque os vídeos enchem-no muito depressa. Põe também as horas a guardar; a app cria então a pasta e deixa sempre pelo menos 5 GB livres.

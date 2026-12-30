@@ -21,6 +21,9 @@ configuration:
   max_days:
     name: Days to keep
     description: 0 means as many as fit.
+  max_hours:
+    name: Hours to keep
+    description: For a limit of less than a day, such as a test on the disk of Home Assistant. Empty or 0 means no limit in hours.
   allow_system_disk:
     name: Allow copies on the disk of Home Assistant
-    description: Off by default, because videos fill it very fast.
+    description: Off by default, because videos fill it very fast. Set the hours to keep too; the folder is then created by the app, and at least 5 GB stay free.

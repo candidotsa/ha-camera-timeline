@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- `max_hours`: keep the copies for some hours, to try them on the disk of Home Assistant. The app
+  creates the folder there and always leaves at least 5 GB free
+- Videos that had been copied did not open after the copies were turned off
+
 ## 0.2.0
 
 - Users: choose which cameras each person sees. The administrators see all of them, and the app is

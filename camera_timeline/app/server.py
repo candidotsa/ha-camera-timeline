@@ -49,6 +49,7 @@ class App:
         self.making: dict[str, asyncio.Task] = {}
         self.history: dict[tuple, tuple[float, list]] = {}
         self.disk_error = ""
+        self.system_disk = False
         self.tasks: list[asyncio.Task] = []
         CACHE.mkdir(parents=True, exist_ok=True)
         for f in CACHE.iterdir():
@@ -71,6 +72,10 @@ class App:
             self.check_disk()
             self.tasks.append(asyncio.create_task(self.for_ever(self.adopt)))
             self.tasks.append(asyncio.create_task(self.for_ever(self.make_room)))
+        else:
+            # the files stay where they are, and are found again if the copies come back
+            self.store.run("update clips set path=null where path is not null")
+            self.store.run("delete from clips where on_card=0")
         log.info("%d cameras, %s", len(self.cams), f"copies to {self.copy_to}" if self.copy_to else "no copies")
 
     async def stop(self, _app: web.Application) -> None:
@@ -137,7 +142,7 @@ class App:
         row = self.store.one("select * from clips where id=?", clip)
         if row is None:
             raise CameraError("gone")
-        if row["path"]:
+        if row["path"] and self.copy_to:
             path = self.copy_to / row["path"]
             if path.is_file():
                 return path
@@ -231,10 +236,14 @@ class App:
         why = ""
         root = self.copy_to
         try:
+            if not root.is_dir() and self.conf.get("allow_system_disk") and self.horizon():
+                root.mkdir(parents=True)  # a folder of Home Assistant, with a limit: there is no disk to wait for
             if not root.is_dir():
                 why = "missing"
-            elif root.stat().st_dev == DATA.stat().st_dev and not self.conf.get("allow_system_disk"):
-                why = "system"
+            else:
+                self.system_disk = root.stat().st_dev == DATA.stat().st_dev
+                if self.system_disk and not self.conf.get("allow_system_disk"):
+                    why = "system"
         except OSError:
             why = "missing"
         if why != self.disk_error:
@@ -243,12 +252,15 @@ class App:
         return not why
 
     def horizon(self) -> int:
-        days = self.conf.get("max_days") or 0
-        return int(time.time() - days * 86400) if days else 0
+        """The oldest time that is kept, or 0 for everything that fits."""
+        limits = [n * s for n, s in ((self.conf.get("max_days"), 86400), (self.conf.get("max_hours"), 3600)) if n]
+        return int(time.time() - min(limits)) if limits else 0
 
     def is_full(self) -> bool:
         space = shutil.disk_usage(self.copy_to)
-        return space.free < space.total * (self.conf.get("keep_free_percent") or 10) / 100
+        keep = space.total * (self.conf.get("keep_free_percent") or 10) / 100
+        # Home Assistant itself stops working on a full disk
+        return space.free < (max(keep, 5 << 30) if self.system_disk else keep)
 
     async def adopt(self) -> float:
         """The videos that are on the disk but not in the list: the app was

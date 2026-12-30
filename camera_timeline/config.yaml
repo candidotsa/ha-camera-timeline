@@ -1,6 +1,6 @@
 # Camera Timeline — created by AI (Claude)
 name: Camera Timeline
-version: "0.2.0"
+version: "0.2.1"
 slug: camera_timeline
 description: Go back in time on your yi-hack cameras, with a timeline like the original app
 url: https://github.com/candidotsa/ha-camera-timeline
@@ -46,4 +46,5 @@ schema:
   copy_to: str?
   keep_free_percent: int(1,90)
   max_days: int(0,3650)
+  max_hours: int(0,8760)?
   allow_system_disk: bool?

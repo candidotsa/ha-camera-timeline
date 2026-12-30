@@ -77,6 +77,11 @@ The newest videos are copied first, and the oldest are deleted when the disk has
 `keep_free_percent` free. If the disk is not there, the app stops copying instead of filling the
 disk of Home Assistant. Leave the media folder out of your backups.
 
+To try it without another disk, use a folder of Home Assistant for some hours: write a name such as
+`cameras` in `copy_to`, set `max_hours`, and turn on `allow_system_disk`. The app creates the folder,
+deletes what is older, and leaves at least 5 GB free. Turning the copies off does not delete the
+files: delete the folder from the media folder yourself.
+
 At 2000 kbps, each camera needs about 22 GB a day.
 
 ## Good to know
