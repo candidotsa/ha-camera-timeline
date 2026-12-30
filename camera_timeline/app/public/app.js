@@ -6,16 +6,16 @@ const WORDS = {
 		movement: 'Movement', line: 'Time of the recording', nothing: 'Nothing recorded on this day.', gap: 'Nothing recorded at this time.', recording: 'Recording',
 		gone: 'The camera has already deleted this video.', unreachable: 'The camera does not answer.', password: 'The camera refused the user name or the password. Check the configuration of the app.',
 		answer: 'The camera gave an answer that this app does not understand.', failed: 'The video could not be brought from the camera.', codec: 'This browser cannot play this video. If the camera records in H.265, change it to H.264.',
-		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
-		nomove: 'No more movement on this day.', disk: 'Disk', free: 'free', missing: 'The disk for the copies is not there. The videos are still on the cards.',
+		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', nologin: 'No live picture: go2rtc asks for a user name and a password. Fill in go2rtc_username and go2rtc_password in the configuration of the app.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
+		damaged: 'This video is damaged.', nomove: 'No more movement on this day.', disk: 'Disk', free: 'free', missing: 'The disk for the copies is not there. The videos are still on the cards.',
 		system: 'The folder for the copies is on the disk of Home Assistant itself, so nothing is copied.', app: 'The app does not answer. Trying again…' },
 	pt: { prev: 'Movimento anterior', back: 'Recuar 10 segundos', play: 'Reproduzir', pause: 'Pausar', fwd: 'Avançar 10 segundos', next: 'Movimento seguinte', speed: 'Velocidade',
 		sound: 'Som', save: 'Guardar este vídeo', full: 'Ecrã inteiro', live: 'Direto', pday: 'Dia anterior', nday: 'Dia seguinte', day: 'Dia', recorded: 'Gravado',
 		movement: 'Movimento', line: 'Hora da gravação', nothing: 'Nada gravado neste dia.', gap: 'Nada gravado a esta hora.', recording: 'Gravação',
 		gone: 'A câmara já apagou este vídeo.', unreachable: 'A câmara não responde.', password: 'A câmara recusou o utilizador ou a palavra-passe. Verifica a configuração da app.',
 		answer: 'A câmara deu uma resposta que esta app não entende.', failed: 'Não foi possível trazer o vídeo da câmara.', codec: 'Este browser não consegue abrir este vídeo. Se a câmara gravar em H.265, muda-a para H.264.',
-		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
-		nomove: 'Não há mais movimento neste dia.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
+		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
+		damaged: 'Este vídeo está estragado.', nomove: 'Não há mais movimento neste dia.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
 		system: 'A pasta das cópias está no disco do próprio Home Assistant, por isso nada é copiado.', app: 'A app não responde. A tentar de novo…' },
 };
 const lang = (navigator.languages || [navigator.language]).some(l => /^pt/i.test(l)) ? 'pt' : 'en';
@@ -24,7 +24,7 @@ const $ = id => document.getElementById(id);
 const ZOOMS = [[86400, '24 h'], [21600, '6 h'], [3600, '1 h'], [600, '10 min']];
 const SPEEDS = [1, 2, 4, 8];
 
-const S = { cams: [], cam: null, day: null, clips: [], bars: [], moves: [], at: 0, want: false, speed: 1, zoom: 21600, clip: null, live: false, muted: false, zone: 'UTC', ask: 0 };
+const S = { cams: [], cam: null, day: null, clips: [], bars: [], moves: [], at: 0, want: false, speed: 1, zoom: 21600, clip: null, live: false, muted: false, zone: 'UTC', ask: 0, repair: new Set() };
 let front = $('a'), rear = $('b'), offset = 0;
 const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem('ct-' + k); localStorage.setItem('ct-' + k, v); } catch { return null; } };
 
@@ -97,7 +97,7 @@ async function refresh() {
 
 const busy = on => { $('busy').hidden = !on; };
 const say = m => { $('note').textContent = m; };
-const url = c => `api/clip/${c.id}.mp4`;
+const url = c => `api/clip/${c.id}.mp4${S.repair.has(S.cam.key) ? '?repaired' : ''}`;
 function hold() { for (const v of [front, rear]) v.pause(); }
 function load(v, c) { if (v.dataset.id === String(c.id)) return; v.dataset.id = c.id; v.src = url(c); v.load(); }
 function unload(v) { delete v.dataset.id; v.removeAttribute('src'); v.load(); }
@@ -127,6 +127,8 @@ function place() {
 	const to = Math.min(Math.max(0, S.at - c.start), Math.max(0, (real || c.length) - 0.1));
 	if (Math.abs(front.currentTime - to) > 0.3) front.currentTime = to;
 	front.playbackRate = S.speed; front.muted = S.muted;
+	// phones show nothing until a video plays: play it for a moment
+	if (!S.want && front.readyState < 2) { const v = front; v.muted = true; v.play().then(() => { v.muted = S.muted; if (!S.want) { v.pause(); v.currentTime = to; } }).catch(() => {}); }
 	if (S.want) front.play().catch(e => { if (e.name === 'NotAllowedError') { front.muted = S.muted = true; icons(); front.play().catch(() => {}); } });
 }
 
@@ -139,11 +141,16 @@ async function failed(v) {
 	if (v !== front || !S.clip || v.dataset.id !== String(S.clip.id)) { if (v !== front) delete v.dataset.id; return; }
 	const c = S.clip;
 	busy(false);
-	let why = 'codec';
-	try { const r = await fetch(url(c)); if (!r.ok) why = (await r.json()).error; else r.body?.cancel(); } catch { why = 'app'; }
-	if (S.clip !== c) return;
+	const cam = S.cam, said = v.error?.message || '';
 	delete v.dataset.id;
-	say(T(WORDS.en[why] ? why : 'failed'));
+	v.pause(); busy(true);
+	let r;
+	try { r = await api(`why/${c.id}?said=${encodeURIComponent(said)}`); } catch { r = { error: 'app' }; }
+	if (S.clip !== c || S.cam !== cam) return;
+	// the picture may be good, and the file or its sound not
+	if (!r.error && !S.repair.has(cam.key) && !/^(hvc1|hev1)/.test(r.tracks)) { S.repair.add(cam.key); seek(S.at); return; }
+	busy(false);
+	say(r.error ? T(WORDS.en[r.error] ? r.error : 'failed') : `${T('codec')} (${r.tracks}${said ? ' · ' + said.slice(0, 80) : ''})`);
 	setPlay(false);
 }
 
@@ -152,6 +159,8 @@ for (const v of [front, rear]) {
 	v.addEventListener('waiting', () => { if (v === front && !S.live) busy(true); });
 	for (const e of ['playing', 'canplay', 'seeked']) v.addEventListener(e, () => { if (v === front) busy(false); });
 	v.addEventListener('error', () => { if (v.dataset.id) failed(v); });
+	// without the picture some browsers still play the sound
+	v.addEventListener('loadeddata', () => { if (v === front && v.dataset.id && !v.videoWidth) failed(v); });
 	v.addEventListener('ended', () => { if (v === front) onward(); });
 	v.addEventListener('timeupdate', () => {
 		if (v !== front || S.live || !S.clip || v.dataset.id !== String(S.clip.id) || v.seeking || drag) return;
@@ -205,7 +214,8 @@ function goLive() {
 	if (S.day !== dayOf(now())) { S.day = dayOf(now()); $('date').value = S.day; const ask = S.ask; api(`day?cam=${S.cam.key}&date=${S.day}`).then(d => { if (ask === S.ask) { take(d); draw(); } }).catch(() => {}); }
 	const v = $('l'), Source = window.ManagedMediaSource || window.MediaSource;
 	front.hidden = true; v.hidden = false; v.muted = S.muted; busy(true); say(''); icons(); draw();
-	const fail = () => { if (S.live && ws === socket) { busy(false); say(T('nolive')); } };
+	let reason = '';
+	const fail = () => { if (S.live && ws === socket) { busy(false); say(reason === 'login' ? T('nologin') : T('nolive') + (reason ? ` (${reason})` : '')); } };
 	const base = new URL(`api/live?cam=${S.cam.key}`, location.href); base.protocol = base.protocol.replace('http', 'ws');
 	const ws = socket = new WebSocket(base);
 	if (!Source) { fail(); return; }
@@ -231,7 +241,7 @@ function goLive() {
 		if (ws !== socket) return;
 		if (typeof e.data === 'string') {
 			const m = JSON.parse(e.data);
-			if (m.type === 'mse') { try { buffer = ms.addSourceBuffer(m.value); buffer.mode = 'segments'; buffer.addEventListener('updateend', push); push(); } catch { fail(); } } else if (m.type === 'error') fail();
+			if (m.type === 'mse') { try { buffer = ms.addSourceBuffer(m.value); buffer.mode = 'segments'; buffer.addEventListener('updateend', push); push(); } catch { fail(); } } else if (m.type === 'error') { reason = String(m.value).replace(/\/\/[^/@\s]*@/g, '//').slice(0, 120); fail(); }
 			return;
 		}
 		if ((bytes += e.data.byteLength) > 2e7) { ws.close(); return; }
@@ -276,7 +286,7 @@ function draw() {
 	line.setAttribute('aria-valuenow', Math.round(at - S.start || 0)); line.setAttribute('aria-valuetext', clock(at));
 	line.setAttribute('aria-valuemin', 0); line.setAttribute('aria-valuemax', 86400);
 	const save = $('save');
-	if (S.clip && !S.live) { save.href = url(S.clip) + '?download'; save.setAttribute('download', ''); save.removeAttribute('aria-disabled'); save.tabIndex = 0; } else { save.removeAttribute('href'); save.setAttribute('aria-disabled', 'true'); }
+	if (S.clip && !S.live) { save.href = `api/clip/${S.clip.id}.mp4?download`; save.setAttribute('download', ''); save.removeAttribute('aria-disabled'); save.tabIndex = 0; } else { save.removeAttribute('href'); save.setAttribute('aria-disabled', 'true'); }
 }
 
 line.addEventListener('pointerdown', e => {

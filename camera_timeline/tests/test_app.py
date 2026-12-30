@@ -5,7 +5,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "app"))
-from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, Hour, loads, mp4_length, slug  # noqa: E402
+from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, Hour, clock_error, loads, mp4_length, slug  # noqa: E402
 from store import Store  # noqa: E402
 
 import asyncio  # noqa: E402
@@ -74,6 +74,30 @@ def test_what_the_card_deletes(tmp_path):
     assert [(r["start"], r["copied"]) for r in s.between("a", 0, 9999)] == [(60, 1), (3660, 0)]
     s.set_hour("a", "2026/12/30/12", [clip(3720, "2026/12/30/12")], False)
     assert [r["start"] for r in s.between("a", 0, 9999)] == [60, 3720]
+
+
+def test_clock_of_the_camera():
+    now = 1_000_000
+    assert clock_error(now - 40, now - 100, 60, now) == 0
+    assert clock_error(now - 3640, now - 3700, 60, now) == 3600
+    assert clock_error(now + 3600 - 90, now + 3440, 60, now) == -3600
+    # not a new video: the camera stopped one hour ago
+    assert clock_error(now - 3640, now - 3640, 60, now) == 0
+    assert clock_error(now - 3640, 0, 60, now) == 0
+    # the app was asleep, or the camera was
+    assert clock_error(now - 3640, now - 9999, 900, now) == 0
+    assert clock_error(now - 900, now - 960, 60, now) == 0
+
+
+def test_another_time_zone(tmp_path):
+    s = Store(str(tmp_path / "x.db"))
+    s.set_hour("a", "2026/12/30/11", [clip(0), clip(3600), clip(7200)], True)
+    s.run("update clips set path='p'||start where start<7200")
+    s.set_shift("a", 3600)
+    assert s.shift("a") == 3600 and not s.is_read("a", "2026/12/30/11")
+    assert [r["start"] for r in s.between("a", 0, 99999)] == [3600, 7200]
+    s.set_shift("a", 0)
+    assert [r["start"] for r in s.between("a", 0, 99999)] == [0, 3600]
 
 
 def test_copies(tmp_path):

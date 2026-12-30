@@ -19,6 +19,7 @@ create table if not exists clips (
   unique (cam, start, file)
 );
 create index if not exists by_time on clips (cam, start);
+create table if not exists shifts (cam text primary key, seconds integer not null);
 create table if not exists hours (cam text, folder text, primary key (cam, folder));
 """
 
@@ -39,6 +40,20 @@ class Store:
 
     def run(self, sql: str, *args) -> None:
         self.db.execute(sql, args)
+
+    def shift(self, cam: str) -> int:
+        row = self.one("select seconds from shifts where cam=?", cam)
+        return row[0] if row else 0
+
+    def set_shift(self, cam: str, seconds: int) -> None:
+        """The clock of the camera is another one: everything is read again."""
+        more = seconds - self.shift(cam)
+        self.run("delete from clips where cam=? and path is null", cam)
+        self.run("delete from hours where cam=?", cam)
+        # in two steps, because two videos cannot have the same time on the way
+        self.run("update clips set start=start+? where cam=?", more + 10**10, cam)
+        self.run("update clips set start=start-? where cam=?", 10**10, cam)
+        self.run("insert or replace into shifts values (?,?)", cam, seconds)
 
     # an hour that is over never changes: it is read only once
     def is_read(self, cam: str, folder: str) -> bool:

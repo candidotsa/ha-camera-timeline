@@ -70,6 +70,9 @@ class Camera:
         self.videos = asyncio.Semaphore(2)
         self.watching = 0.0
         self.no_pieces = False
+        # seconds between the hours in the list of the camera and the real ones
+        self.shift = 0
+        self.newest = (0, 0.0)
 
     async def _json(self, path: str) -> dict:
         async with self.lists:
@@ -98,7 +101,7 @@ class Camera:
             if when and SAFE_DIR.match(folder):
                 y, mo, d, h = map(int, when.groups())
                 try:
-                    found.append(Hour(folder, int(datetime(y, mo, d, h, tzinfo=self.zone).timestamp())))
+                    found.append(Hour(folder, int(datetime(y, mo, d, h, tzinfo=self.zone).timestamp()) + self.shift))
                 except ValueError:
                     continue
         return found
@@ -157,6 +160,41 @@ class Camera:
                 raise CameraError("unreachable") from e
             finally:
                 part.unlink(missing_ok=True)
+
+
+def clock_error(end: int, before: int, waited: float, now: float) -> int:
+    """How much to add to the times of a camera.
+
+    A video that has just appeared ended a moment ago. If its time says one hour
+    ago, or one hour from now, the time zone of the camera is another one."""
+    if not before or end <= before or waited > 200:
+        return 0
+    behind = now - end
+    error = round(behind / 1800) * 1800
+    return error if -60 < behind - error < 400 and abs(error) <= 14 * 3600 else 0
+
+
+def mp4_tracks(path: Path) -> str:
+    """What is inside, to explain why a browser does not play it: "hvc1 mp4a"."""
+    try:
+        with path.open("rb") as f:
+            data = f.read(64)
+            at = 0
+            end = path.stat().st_size
+            while at + 8 <= end:
+                f.seek(at)
+                head = f.read(8)
+                size = int.from_bytes(head[:4])
+                if head[4:8] == b"moov":
+                    data = f.read(min(size, 8 << 20))
+                    found = [data[m.end() + 12 : m.end() + 16].decode("ascii", "replace") for m in re.finditer(b"stsd", data)]
+                    return " ".join(found) or "no tracks"
+                if size < 8:
+                    break
+                at += size
+    except OSError:
+        pass
+    return "no index"
 
 
 def mp4_length(path: Path) -> float | None:

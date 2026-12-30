@@ -4,7 +4,9 @@ Dafang firmware do. The videos show the time they were recorded at.
     python3 tests/fake_cameras.py     (needs ffmpeg)
 
 Each camera is an address of this computer, 127.0.1.1 to 127.0.1.6, port 8800.
-User "root", password "fake". Made by AI (Claude).
+User "root", password "fake". With FAKE_ODD=1 three of them are difficult: the clock
+of the garage is one hour late, the dogs are in H.265, and the workshop has a sound
+that browsers do not know. Made by AI (Claude).
 """
 
 import asyncio
@@ -28,6 +30,7 @@ CAMS = {
     "127.0.1.3": ("dogs", "yi", "0x605030"), "127.0.1.4": ("workshop", "yi", "0x503050"),
     "127.0.1.5": ("garden", "yi2", "0x306030"), "127.0.1.6": ("room", "dafang", "0x603030"),
 }
+ODD = bool(os.environ.get("FAKE_ODD"))
 making: dict[Path, asyncio.Lock] = {}
 asked: dict[str, int] = {}
 
@@ -47,6 +50,8 @@ async def dirs(request: web.Request) -> web.Response:
     for h in range(int(time.time()) // 3600 * 3600, int(time.time()) - KEEP - 3600, -3600):
         if any(recorded(cam, m) for m in range(h, h + 3600, 60)):
             local, utc = datetime.fromtimestamp(h, ZONE), datetime.fromtimestamp(h, timezone.utc)
+            if ODD and cam == "garage":
+                local = datetime.fromtimestamp(h - 3600, ZONE)
             name = local.strftime("%Y/%m/%d/%H") if kind == "dafang" else utc.strftime("%YY%mM%dD%HH")
             out.append(f'{{\n"datetime":"Date: {local:%Y-%m-%d} Time: {local:%H}:00",\n"dirname":"{name}"\n}}')
     return web.Response(text='{"records":[\n' + ",\n".join(out) + "\n]}\n", content_type="application/json")
@@ -93,7 +98,8 @@ async def video(request: web.Request) -> web.StreamResponse:
             text = f"drawtext=text='{cam}  %{{pts\\:localtime\\:{m}\\:%H\\\\\\:%M\\\\\\:%S}}':fontsize=44:fontcolor=white:x=(w-tw)/2:y=(h-th)/2"
             p = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=1280x720:r=10:d=60", "-f", "lavfi", "-i", "sine=f=300:d=60:r=16000",
-                "-vf", text + ",noise=alls=6:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "900k", "-g", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "24k", str(path) + ".tmp.mp4",
+                "-vf", text + ",noise=alls=6:allf=t", "-c:v", "libx265" if ODD and cam == "dogs" else "libx264", "-preset", "ultrafast", "-b:v", "900k", "-g", "20", "-pix_fmt", "yuv420p",
+                "-c:a", *(["pcm_alaw", "-f", "mov"] if ODD and cam == "workshop" else ["aac", "-b:a", "24k"]), str(path) + ".tmp.mp4",
                 env={**os.environ, "TZ": str(ZONE)})
             if await p.wait():
                 raise web.HTTPInternalServerError

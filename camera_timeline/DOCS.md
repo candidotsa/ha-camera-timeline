@@ -29,6 +29,8 @@ max_days: 0
 ```
 
 - `live` (optional): the name of the camera's stream in go2rtc, for the **Live** button.
+- `go2rtc_username` and `go2rtc_password` (optional): needed when the page of go2rtc asks for a
+  password (`api: username, password` in its configuration).
 - `motion_entity` (optional): a sensor of Home Assistant that is on when there is movement. The
   Dafang does not need it to mark the movement.
 

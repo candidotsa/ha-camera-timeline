@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import aiohttp
 from aiohttp import web
 
-from cameras import Camera, CameraError, Hour, mp4_length
+from cameras import Camera, CameraError, Hour, clock_error, mp4_length, mp4_tracks
 from store import Store
 
 DATA = Path(os.environ.get("CT_DATA", "/data"))
@@ -59,6 +59,7 @@ class App:
             if cam.key in self.cams:
                 log.warning("two cameras are called %s: only the first one is used", cam.name)
                 continue
+            cam.shift = self.store.shift(cam.key)
             self.cams[cam.key] = cam
             self.tasks.append(asyncio.create_task(self.for_ever(self.look, cam)))
             if self.copy_to:
@@ -92,9 +93,12 @@ class App:
         try:
             hours = await cam.hours()
             self.store.keep_only(cam.key, {h.folder for h in hours})
-            for hour in sorted(hours, key=lambda h: -h.start):
-                if not self.store.is_read(cam.key, hour.folder):
+            for i, hour in enumerate(sorted(hours, key=lambda h: -h.start)):
+                # the newest one always: the clock of the camera may be another one
+                if not i or not self.store.is_read(cam.key, hour.folder):
                     await self.read_hour(cam, hour)
+                    if not i and self.check_clock(cam):
+                        return 0
                     await asyncio.sleep(0.2)  # the camera has other things to do
         except CameraError as e:
             if cam.error != str(e):
@@ -105,6 +109,18 @@ class App:
             log.info("%s: working again", cam.name)
         cam.error = ""
         return LOOK_EVERY
+
+    def check_clock(self, cam: Camera) -> bool:
+        end = self.store.one("select max(start+length) from clips where cam=? and on_card=1", cam.key)[0] or 0
+        (before, when), cam.newest = cam.newest, (end, time.monotonic())
+        error = clock_error(end, before, time.monotonic() - when, time.time())
+        if not error:
+            return False
+        cam.shift += error
+        log.info("%s: its list is %+d minutes from the real time, corrected", cam.name, -error // 60)
+        self.store.set_shift(cam.key, cam.shift)
+        cam.newest = (0, 0.0)
+        return True
 
     async def read_hour(self, cam: Camera, hour: Hour) -> None:
         clips = await cam.clips(hour)
@@ -402,9 +418,46 @@ class App:
             "movement": await self.movement(cam, start, end),
         })
 
+    async def repaired(self, clip: int) -> Path:
+        """The same picture in a new file, with sound that all the browsers have."""
+        path = await self.video(clip)
+        to = CACHE / f"{clip}r.mp4"
+        if not to.is_file():
+            part = to.with_suffix(".part")
+            p = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy",
+                "-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart", "-f", "mp4", str(part),
+                stdin=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+            try:
+                _, said = await asyncio.wait_for(p.communicate(), 60)
+            except TimeoutError:
+                p.kill()
+                said = b"too slow"
+            if p.returncode or not part.is_file():
+                part.unlink(missing_ok=True)
+                log.warning("video %d could not be repaired: %s", clip, said.decode(errors="replace").strip()[-200:])
+                raise CameraError("damaged")
+            part.replace(to)
+        return to
+
+    async def api_why(self, request: web.Request) -> web.Response:
+        """A browser could not play it: say what it is, here and in the log."""
+        clip = int(request.match_info["id"])
+        row = self.store.one("select cam,file from clips where id=?", clip)
+        try:
+            path = await self.video(clip)
+        except CameraError as e:
+            return web.json_response({"error": str(e)})
+        tracks = mp4_tracks(path)
+        said = re.sub(r"[^ -~]", "", request.query.get("said", ""))[:150]
+        log.warning("%s: a browser did not play %s (%s, %d KB): %s", row["cam"], row["file"], tracks, path.stat().st_size >> 10, said)
+        return web.json_response({"error": "", "tracks": tracks})
+
     async def api_clip(self, request: web.Request) -> web.StreamResponse:
         clip = int(request.match_info["id"])
         try:
+            if "repaired" in request.query:
+                return web.FileResponse(await self.repaired(clip), headers={"Content-Type": "video/mp4", "Cache-Control": "private, max-age=3600"})
             if "download" not in request.query and (piece := await self.piece(clip, request)):
                 return piece
             path = await self.video(clip)
@@ -426,7 +479,7 @@ class App:
             raise web.HTTPNotFound
         auth = None
         if self.conf.get("go2rtc_username"):
-            auth = aiohttp.BasicAuth(self.conf["go2rtc_username"], self.conf.get("go2rtc_password") or "")
+            auth = aiohttp.BasicAuth(self.conf["go2rtc_username"], self.conf.get("go2rtc_password") or "", "utf-8")
         page = web.WebSocketResponse(heartbeat=30)
         await page.prepare(request)
         try:
@@ -436,6 +489,8 @@ class App:
                 async def pass_on(a, b) -> None:
                     async for m in a:
                         if m.type is aiohttp.WSMsgType.TEXT:
+                            if a is rtc and '"error"' in m.data:
+                                log.warning("%s: go2rtc says: %s", cam.name, re.sub(r"//[^/@\s]*@", "//", m.data)[:300])
                             await b.send_str(m.data)
                         elif m.type is aiohttp.WSMsgType.BINARY:
                             await b.send_bytes(m.data)
@@ -445,9 +500,12 @@ class App:
                 for t in both:
                     t.cancel()
                 await asyncio.gather(*both, return_exceptions=True)
-        except (aiohttp.ClientError, TimeoutError, ConnectionError):
+        except (aiohttp.ClientError, TimeoutError, ConnectionError) as e:
+            login = getattr(e, "status", 0) == 401
+            log.warning("no live picture of %s: %s", cam.name, "go2rtc refused the user name or the password (go2rtc_username, go2rtc_password)"
+                        if login else f"{type(e).__name__} {getattr(e, 'status', '')}")
             if not page.closed:
-                await page.send_json({"type": "error", "value": "go2rtc"})
+                await page.send_json({"type": "error", "value": "login" if login else "go2rtc"})
         await page.close()
         return page
 
@@ -481,6 +539,7 @@ def main() -> None:
         web.get("/api/state", app.api_state),
         web.get("/api/day", app.api_day),
         web.get(r"/api/clip/{id:\d{1,15}}.mp4", app.api_clip),
+        web.get(r"/api/why/{id:\d{1,15}}", app.api_why),
         web.get("/api/live", app.api_live),
         web.static("/static", PAGE),
     ])
