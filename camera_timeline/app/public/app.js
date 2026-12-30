@@ -1,0 +1,363 @@
+// Made by AI (Claude)
+'use strict';
+const WORDS = {
+	en: { prev: 'Previous movement', back: 'Back 10 seconds', play: 'Play', pause: 'Pause', fwd: 'Forward 10 seconds', next: 'Next movement', speed: 'Speed',
+		sound: 'Sound', save: 'Save this video', full: 'Full screen', live: 'Live', pday: 'Day before', nday: 'Day after', day: 'Day', recorded: 'Recorded',
+		movement: 'Movement', line: 'Time of the recording', nothing: 'Nothing recorded on this day.', gap: 'Nothing recorded at this time.', recording: 'Recording',
+		gone: 'The camera has already deleted this video.', unreachable: 'The camera does not answer.', password: 'The camera refused the user name or the password. Check the configuration of the app.',
+		answer: 'The camera gave an answer that this app does not understand.', failed: 'The video could not be brought from the camera.', codec: 'This browser cannot play this video. If the camera records in H.265, change it to H.264.',
+		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
+		nomove: 'No more movement on this day.', disk: 'Disk', free: 'free', missing: 'The disk for the copies is not there. The videos are still on the cards.',
+		system: 'The folder for the copies is on the disk of Home Assistant itself, so nothing is copied.', app: 'The app does not answer. Trying again…' },
+	pt: { prev: 'Movimento anterior', back: 'Recuar 10 segundos', play: 'Reproduzir', pause: 'Pausar', fwd: 'Avançar 10 segundos', next: 'Movimento seguinte', speed: 'Velocidade',
+		sound: 'Som', save: 'Guardar este vídeo', full: 'Ecrã inteiro', live: 'Direto', pday: 'Dia anterior', nday: 'Dia seguinte', day: 'Dia', recorded: 'Gravado',
+		movement: 'Movimento', line: 'Hora da gravação', nothing: 'Nada gravado neste dia.', gap: 'Nada gravado a esta hora.', recording: 'Gravação',
+		gone: 'A câmara já apagou este vídeo.', unreachable: 'A câmara não responde.', password: 'A câmara recusou o utilizador ou a palavra-passe. Verifica a configuração da app.',
+		answer: 'A câmara deu uma resposta que esta app não entende.', failed: 'Não foi possível trazer o vídeo da câmara.', codec: 'Este browser não consegue abrir este vídeo. Se a câmara gravar em H.265, muda-a para H.264.',
+		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
+		nomove: 'Não há mais movimento neste dia.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
+		system: 'A pasta das cópias está no disco do próprio Home Assistant, por isso nada é copiado.', app: 'A app não responde. A tentar de novo…' },
+};
+const lang = (navigator.languages || [navigator.language]).some(l => /^pt/i.test(l)) ? 'pt' : 'en';
+const T = k => WORDS[lang][k] || k;
+const $ = id => document.getElementById(id);
+const ZOOMS = [[86400, '24 h'], [21600, '6 h'], [3600, '1 h'], [600, '10 min']];
+const SPEEDS = [1, 2, 4, 8];
+
+const S = { cams: [], cam: null, day: null, clips: [], bars: [], moves: [], at: 0, want: false, speed: 1, zoom: 21600, clip: null, live: false, muted: false, zone: 'UTC', ask: 0 };
+let front = $('a'), rear = $('b'), offset = 0;
+const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem('ct-' + k); localStorage.setItem('ct-' + k, v); } catch { return null; } };
+
+// times are always the ones of Home Assistant, wherever the person is
+const parts = (t, o) => new Intl.DateTimeFormat(lang === 'pt' ? 'pt-PT' : 'en-GB', { timeZone: S.zone, hourCycle: 'h23', ...o }).format(t * 1000);
+const clock = (t, s = true) => parts(t, { hour: '2-digit', minute: '2-digit', ...(s && { second: '2-digit' }) });
+const dayOf = t => new Intl.DateTimeFormat('en-CA', { timeZone: S.zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t * 1000);
+const now = () => Date.now() / 1000 + offset;
+const shift = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+async function api(path) {
+	const r = await fetch('api/' + path);
+	if (!r.ok) throw new Error(r.status);
+	return r.json();
+}
+
+// ---- the list of the day -----------------------------------------------------
+
+const find = t => S.clips.findIndex(c => t >= c.start && t < c.start + c.length);
+const following = t => S.clips.findIndex(c => c.start + c.length > t);
+
+function take(d) {
+	S.start = d.start; S.end = d.end;
+	S.clips = d.clips.map(([id, start, length, moved, copied]) => ({ id, start, length, moved, copied }));
+	// each video ends where the next begins
+	S.clips.forEach((c, i) => { const n = S.clips[i + 1]; if (n && c.start + c.length > n.start) c.length = Math.max(1, n.start - c.start); });
+	const all = [...S.clips.filter(c => c.moved).map(c => [c.start, c.start + c.length]), ...d.movement].sort((a, b) => a[0] - b[0]);
+	S.bars = [];
+	for (const c of S.clips) { const l = S.bars.at(-1), e = c.start + c.length; if (l && c.start <= l[1] + 2) l[1] = e; else S.bars.push([c.start, e]); }
+	S.moves = [];
+	for (const m of all) { const l = S.moves.at(-1); if (l && m[0] <= l[1] + 5) l[1] = Math.max(l[1], m[1]); else S.moves.push([...m]); }
+	if (S.clip) S.clip = S.clips.find(c => c.id === S.clip.id) || S.clip;
+}
+
+async function openDay(day, at, exact = false) {
+	const ask = ++S.ask;
+	stopLive();
+	S.day = day; $('date').value = day;
+	hold(); busy(true); say('');
+	let d;
+	try { d = await api(`day?cam=${S.cam.key}&date=${day}`); } catch { if (ask === S.ask) { busy(false); say(T('app')); } return; }
+	if (ask !== S.ask) return;
+	busy(false);
+	S.clip = null; take(d);
+	if (!S.clips.length) { S.at = Math.max(S.start, Math.min(at ?? S.start + 43200, S.end)); say(S.cam.error ? T(WORDS.en[S.cam.error] ? S.cam.error : 'failed') : T('nothing')); draw(); return; }
+	const last = S.clips.at(-1);
+	seek(at ?? last.start, exact);
+}
+
+async function refresh() {
+	try {
+		const s = await api('state');
+		offset = s.now - Date.now() / 1000; S.zone = s.zone;
+		const known = S.cams.map(c => c.key).join();
+		S.cams = s.cameras;
+		if (S.cam) S.cam = S.cams.find(c => c.key === S.cam.key) || S.cam;
+		if (known !== S.cams.map(c => c.key).join()) buttons();
+		[...$('cams').children].forEach((b, i) => { b.classList.toggle('bad', !!S.cams[i].error); b.title = S.cams[i].error ? T(WORDS.en[S.cams[i].error] ? S.cams[i].error : 'failed') : ''; });
+		const g = n => (n / 1e9).toLocaleString(lang, { maximumFractionDigits: n < 1e10 ? 1 : 0 }) + ' GB';
+		$('diskline').textContent = !s.disk ? '' : s.disk.error ? T(s.disk.error) : `${T('disk')}: ${g(s.disk.videos)} (${g(s.disk.free)} ${T('free')})`;
+		if (S.cam && S.day === dayOf(now()) && !S.live) {
+			const ask = S.ask, empty = !S.clips.length, d = await api(`day?cam=${S.cam.key}&date=${S.day}`);
+			if (ask === S.ask) { take(d); if (empty && S.clips.length) { say(''); seek(S.clips.at(-1).start); } draw(); }
+		}
+		return true;
+	} catch { return false; }
+}
+
+// ---- playing -----------------------------------------------------------------
+
+const busy = on => { $('busy').hidden = !on; };
+const say = m => { $('note').textContent = m; };
+const url = c => `api/clip/${c.id}.mp4`;
+function hold() { for (const v of [front, rear]) v.pause(); }
+function load(v, c) { if (v.dataset.id === String(c.id)) return; v.dataset.id = c.id; v.src = url(c); v.load(); }
+function unload(v) { delete v.dataset.id; v.removeAttribute('src'); v.load(); }
+
+function seek(t, exact = true) {
+	stopLive();
+	t = Math.max(S.start, Math.min(t, S.end - 1));
+	let i = find(t);
+	if (i < 0 && !exact) { i = following(t); if (i >= 0) t = S.clips[i].start; }
+	S.at = t;
+	if (i < 0) { hold(); S.clip = null; busy(false); say(T(S.clips.length ? 'gap' : 'nothing')); draw(); return; }
+	const c = S.clips[i];
+	say('');
+	if (rear.dataset.id === String(c.id)) swap();
+	S.clip = c;
+	if (front.dataset.id !== String(c.id)) load(front, c);
+	busy(front.readyState < 2);
+	place();
+	draw();
+}
+
+function place() {
+	const c = S.clip;
+	if (!c || front.readyState < 1 || front.dataset.id !== String(c.id)) return;
+	const real = front.duration;
+	if (isFinite(real) && real > 0 && real < c.length) c.length = real;
+	const to = Math.min(Math.max(0, S.at - c.start), Math.max(0, (real || c.length) - 0.1));
+	if (Math.abs(front.currentTime - to) > 0.3) front.currentTime = to;
+	front.playbackRate = S.speed; front.muted = S.muted;
+	if (S.want) front.play().catch(e => { if (e.name === 'NotAllowedError') { front.muted = S.muted = true; icons(); front.play().catch(() => {}); } });
+}
+
+function swap() {
+	[front, rear] = [rear, front];
+	front.hidden = false; rear.hidden = true; rear.pause();
+}
+
+async function failed(v) {
+	if (v !== front || !S.clip || v.dataset.id !== String(S.clip.id)) { if (v !== front) delete v.dataset.id; return; }
+	const c = S.clip;
+	busy(false);
+	let why = 'codec';
+	try { const r = await fetch(url(c)); if (!r.ok) why = (await r.json()).error; else r.body?.cancel(); } catch { why = 'app'; }
+	if (S.clip !== c) return;
+	delete v.dataset.id;
+	say(T(WORDS.en[why] ? why : 'failed'));
+	setPlay(false);
+}
+
+for (const v of [front, rear]) {
+	v.addEventListener('loadedmetadata', () => { if (v === front) place(); });
+	v.addEventListener('waiting', () => { if (v === front && !S.live) busy(true); });
+	for (const e of ['playing', 'canplay', 'seeked']) v.addEventListener(e, () => { if (v === front) busy(false); });
+	v.addEventListener('error', () => { if (v.dataset.id) failed(v); });
+	v.addEventListener('ended', () => { if (v === front) onward(); });
+	v.addEventListener('timeupdate', () => {
+		if (v !== front || S.live || !S.clip || v.dataset.id !== String(S.clip.id) || v.seeking || drag) return;
+		S.at = S.clip.start + v.currentTime;
+		// the next one comes from the camera while this one plays
+		const n = S.clips[S.clips.indexOf(S.clip) + 1];
+		if (S.want && n && n.start - S.clip.start - S.clip.length < 5) load(rear, n);
+		draw();
+	});
+}
+
+function onward() {
+	const i = S.clips.indexOf(S.clip), n = S.clips[i + 1];
+	if (n) { seek(n.start); return; }
+	if (S.day < dayOf(now())) { openDay(shift(S.day, 1), null).then(() => { if (S.clips.length) seek(S.clips[0].start); }); return; }
+	// the last minute is still being recorded
+	setPlay(false);
+	if (S.cam.live) goLive();
+}
+
+function setPlay(on) {
+	S.want = on;
+	if (on) { if (S.clip) { if (front.dataset.id !== String(S.clip.id)) seek(S.at); else place(); } else seek(S.at, false); } else hold();
+	icons();
+}
+
+function icons() {
+	$('picon').setAttribute('d', S.want ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
+	$('play').title = T(S.want ? 'pause' : 'play'); $('play').setAttribute('aria-label', $('play').title);
+	$('sicon').setAttribute('d', 'M4 9v6h4l5 4V5L8 9z' + (S.muted ? 'M16 9l1.4-1.4L22 12.2l-1.4 1.4zM20.6 7.6L22 9l-4.6 4.6-1.4-1.4z' : 'M15.5 8.5a5 5 0 010 7l1.4 1.4a7 7 0 000-9.8z'));
+	$('sound').setAttribute('aria-pressed', !S.muted);
+	$('speed').textContent = S.speed + '×';
+	$('live').setAttribute('aria-pressed', S.live);
+}
+
+// ---- live, from go2rtc -------------------------------------------------------
+
+let socket = null;
+function stopLive() {
+	if (!S.live) return;
+	S.live = false;
+	socket?.close(); socket = null;
+	const v = $('l'); v.pause(); v.removeAttribute('src'); v.srcObject = null; v.load(); v.hidden = true;
+	front.hidden = false;
+	icons();
+}
+
+function goLive() {
+	if (!S.cam?.live || S.live) return;
+	hold(); S.want = false; S.live = true; S.ask++;
+	if (S.day !== dayOf(now())) { S.day = dayOf(now()); $('date').value = S.day; const ask = S.ask; api(`day?cam=${S.cam.key}&date=${S.day}`).then(d => { if (ask === S.ask) { take(d); draw(); } }).catch(() => {}); }
+	const v = $('l'), Source = window.ManagedMediaSource || window.MediaSource;
+	front.hidden = true; v.hidden = false; v.muted = S.muted; busy(true); say(''); icons(); draw();
+	const fail = () => { if (S.live && ws === socket) { busy(false); say(T('nolive')); } };
+	const base = new URL(`api/live?cam=${S.cam.key}`, location.href); base.protocol = base.protocol.replace('http', 'ws');
+	const ws = socket = new WebSocket(base);
+	if (!Source) { fail(); return; }
+	ws.binaryType = 'arraybuffer';
+	const ms = new Source(); let buffer = null; const queue = []; let bytes = 0;
+	if (window.ManagedMediaSource) { v.disableRemotePlayback = true; v.srcObject = ms; } else v.src = URL.createObjectURL(ms);
+	const push = () => {
+		if (!buffer || buffer.updating || ws !== socket) return;
+		try {
+			if (queue.length) { const d = queue.shift(); bytes -= d.byteLength; buffer.appendBuffer(d); return; }
+			const r = buffer.buffered;
+			if (r.length) {
+				const end = r.end(r.length - 1);
+				if (end - r.start(0) > 40) { buffer.remove(0, end - 20); return; }
+				if (end - v.currentTime > 4 || v.currentTime < r.start(0)) v.currentTime = Math.max(r.start(0), end - 0.7);
+			}
+		} catch { fail(); }
+	};
+	const opened = new Promise(r => ms.addEventListener('sourceopen', r, { once: true }));
+	const codecs = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'hvc1.1.6.L153.B0', 'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus'].filter(c => Source.isTypeSupported(`video/mp4; codecs="${c}"`)).join();
+	ws.onopen = async () => { await opened; if (ws === socket) ws.send(JSON.stringify({ type: 'mse', value: codecs })); };
+	ws.onmessage = e => {
+		if (ws !== socket) return;
+		if (typeof e.data === 'string') {
+			const m = JSON.parse(e.data);
+			if (m.type === 'mse') { try { buffer = ms.addSourceBuffer(m.value); buffer.mode = 'segments'; buffer.addEventListener('updateend', push); push(); } catch { fail(); } } else if (m.type === 'error') fail();
+			return;
+		}
+		if ((bytes += e.data.byteLength) > 2e7) { ws.close(); return; }
+		queue.push(e.data); push();
+		if (v.paused) v.play().catch(err => { if (err.name === 'NotAllowedError') { v.muted = S.muted = true; icons(); v.play().catch(() => {}); } });
+	};
+	v.onplaying = () => { busy(false); };
+	ws.onclose = fail;
+}
+
+// ---- the timeline ------------------------------------------------------------
+
+const line = $('line'), pen = line.getContext('2d');
+let drag = null;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function draw() {
+	const w = line.clientWidth, h = line.clientHeight, k = devicePixelRatio || 1;
+	if (!w) return;
+	if (line.width !== Math.round(w * k) || line.height !== Math.round(h * k)) { line.width = Math.round(w * k); line.height = Math.round(h * k); }
+	const at = S.live ? now() : S.at, left = at - S.zoom / 2, x = t => (t - left) / S.zoom * w;
+	pen.setTransform(k, 0, 0, k, 0, 0); pen.clearRect(0, 0, w, h);
+	const top = 30, tall = h - top - 12;
+	if (S.start) {
+		pen.fillStyle = css('--off'); pen.fillRect(Math.max(0, x(S.start)), top, Math.min(w, x(Math.min(S.end, now()))) - Math.max(0, x(S.start)), tall);
+		const bars = (list, colour, y, tallness) => { pen.fillStyle = colour; for (const [a, b] of list) { const p = x(a), q = x(b); if (q > 0 && p < w) pen.fillRect(p, y, Math.max(1.5, q - p), tallness); } };
+		bars(S.bars, css('--rec'), top, tall);
+		bars(S.moves, css('--mov'), top, tall);
+	}
+	const step = S.zoom > 40000 ? 10800 : S.zoom > 10000 ? 3600 : S.zoom > 2000 ? 600 : 60;
+	pen.font = '12px system-ui, sans-serif'; pen.textAlign = 'center';
+	// from midnight, so that the marks are at whole hours in every time zone
+	const zero = S.start || 0;
+	for (let t = zero + Math.ceil((left - zero) / step) * step; t < left + S.zoom; t += step) {
+		pen.fillStyle = css('--line'); pen.fillRect(x(t), 22, 1, h - 34);
+		pen.fillStyle = css('--soft'); if (x(t) > 20 && x(t) < w - 20) pen.fillText(clock(t, false), x(t), 16);
+	}
+	pen.fillStyle = css('--text'); pen.fillRect(w / 2 - 1, 20, 2, h - 26);
+	pen.beginPath(); pen.moveTo(w / 2 - 6, h - 1); pen.lineTo(w / 2 + 6, h - 1); pen.lineTo(w / 2, h - 9); pen.fill();
+	$('when').textContent = S.start ? (S.live ? clock(now()) : `${parts(S.at, { day: '2-digit', month: '2-digit' })} ${clock(S.at)}`) : '';
+	$('tag').textContent = S.live ? T('live') : S.clip ? T('recording') : '';
+	line.setAttribute('aria-valuenow', Math.round(at - S.start || 0)); line.setAttribute('aria-valuetext', clock(at));
+	line.setAttribute('aria-valuemin', 0); line.setAttribute('aria-valuemax', 86400);
+	const save = $('save');
+	if (S.clip && !S.live) { save.href = url(S.clip) + '?download'; save.setAttribute('download', ''); save.removeAttribute('aria-disabled'); save.tabIndex = 0; } else { save.removeAttribute('href'); save.setAttribute('aria-disabled', 'true'); }
+}
+
+line.addEventListener('pointerdown', e => {
+	if (!S.start || e.button) return;
+	const from = S.live ? now() : S.at;
+	line.setPointerCapture(e.pointerId);
+	drag = { x: e.clientX, from, moved: false };
+});
+line.addEventListener('pointermove', e => {
+	if (!drag) return;
+	const d = e.clientX - drag.x;
+	if (!drag.moved && Math.abs(d) < 5) return;
+	if (!drag.moved) { drag.moved = true; stopLive(); hold(); say(''); }
+	S.at = Math.max(S.start, Math.min(drag.from - d / line.clientWidth * S.zoom, Math.min(S.end - 1, now())));
+	draw();
+});
+const drop = e => {
+	if (!drag) return;
+	const d = drag; drag = null;
+	if (e.type === 'pointercancel') { seek(d.moved ? S.at : d.from); return; }
+	if (d.moved) seek(S.at);
+	else { const r = line.getBoundingClientRect(); seek(Math.min(now(), d.from + ((e.clientX - r.left) / r.width - 0.5) * S.zoom)); }
+};
+line.addEventListener('pointerup', drop); line.addEventListener('pointercancel', drop);
+line.addEventListener('wheel', e => { e.preventDefault(); const i = ZOOMS.findIndex(z => z[0] === S.zoom) + (e.deltaY < 0 ? 1 : -1); if (ZOOMS[i] && Date.now() - (S.wheel || 0) > 200) { S.wheel = Date.now(); setZoom(ZOOMS[i][0]); } }, { passive: false });
+addEventListener('resize', draw);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+
+// ---- buttons -----------------------------------------------------------------
+
+function setZoom(z) { S.zoom = z; remember('zoom', z); [...$('zoom').children].forEach((b, i) => b.setAttribute('aria-pressed', ZOOMS[i][0] === z)); draw(); }
+function choose(c, at) {
+	S.cam = c; remember('cam', c.key); S.clip = null; S.clips = []; S.bars = []; S.moves = [];
+	stopLive(); unload(front); unload(rear);
+	[...$('cams').children].forEach((b, i) => b.setAttribute('aria-pressed', S.cams[i].key === c.key));
+	$('live').hidden = !c.live;
+	return openDay(S.day || dayOf(now()), at, true);
+}
+function buttons() {
+	$('cams').replaceChildren(...S.cams.map(c => {
+		const b = document.createElement('button'); b.textContent = c.name; b.setAttribute('aria-pressed', S.cam?.key === c.key);
+		// the same moment, seen by the other camera
+		b.onclick = () => { const was = S.live, t = S.clip || S.at ? S.at : undefined; choose(c, was ? undefined : t).then(() => { if (was && c.live) goLive(); }); };
+		return b;
+	}));
+}
+const step = n => { const t = S.live ? now() : S.at; seek(t + n, false); };
+function jump(dir) {
+	const t = S.live ? now() : S.at;
+	const m = dir > 0 ? S.moves.find(m => m[0] > t + 1) : S.moves.findLast(m => m[0] < t - 3);
+	if (m) seek(m[0], false); else { say(T('nomove')); setTimeout(() => { if ($('note').textContent === T('nomove')) say(''); }, 2500); }
+}
+$('prev').onclick = () => jump(-1); $('next').onclick = () => jump(1);
+$('back').onclick = () => step(-10); $('fwd').onclick = () => step(10);
+$('play').onclick = () => { if (S.live) { stopLive(); seek(S.at); } setPlay(!S.want); };
+$('speed').onclick = () => { S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; front.playbackRate = S.speed; icons(); };
+$('sound').onclick = () => { S.muted = !S.muted; front.muted = $('l').muted = S.muted; icons(); };
+$('live').onclick = () => { if (S.live) { stopLive(); if (S.clips.length) seek(S.clips.at(-1).start); } else goLive(); };
+$('full').onclick = () => { const s = $('screen'); if (document.fullscreenElement) document.exitFullscreen(); else if (s.requestFullscreen) s.requestFullscreen(); else (S.live ? $('l') : front).webkitEnterFullscreen?.(); };
+$('pday').onclick = () => openDay(shift(S.day, -1), S.at - 86400);
+$('nday').onclick = () => { if (S.day < dayOf(now())) openDay(shift(S.day, 1), Math.min(S.at + 86400, now())); };
+$('date').onchange = e => { if (e.target.value) openDay(e.target.value); };
+addEventListener('keydown', e => {
+	if (e.target.matches('input') || e.ctrlKey || e.metaKey || e.altKey) return;
+	const k = { ArrowLeft: () => step(e.shiftKey ? -60 : -10), ArrowRight: () => step(e.shiftKey ? 60 : 10), ' ': () => $('play').click() }[e.key];
+	if (!k || (e.key === ' ' && e.target.matches('button, a'))) return;
+	e.preventDefault(); k();
+});
+
+document.documentElement.lang = lang;
+for (const b of document.querySelectorAll('[data-t]')) { b.title = T(b.dataset.t); b.setAttribute('aria-label', b.title); }
+for (const b of document.querySelectorAll('[data-l]')) b.textContent = T(b.dataset.l);
+$('live').textContent = T('live'); line.setAttribute('aria-label', T('line'));
+$('zoom').append(...ZOOMS.map(([z, n]) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => setZoom(z); return b; }));
+
+(async () => {
+	icons(); setZoom(+remember('zoom') || S.zoom);
+	while (!await refresh()) { say(T('app')); await new Promise(r => setTimeout(r, 3000)); }
+	say('');
+	if (!S.cams.length) { say(T('nocams')); return; }
+	await choose(S.cams.find(c => c.key === remember('cam')) || S.cams[0]);
+	setInterval(refresh, 30000);
+	setInterval(() => { if (S.live && !drag) draw(); }, 1000);
+})();

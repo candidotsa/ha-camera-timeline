@@ -1,0 +1,23 @@
+configuration:
+  cameras:
+    name: Cameras
+    description: One for each camera, with the user name and password of its web page. "live" is the name of its stream in go2rtc and "motion_entity" is its motion sensor in Home Assistant; both are optional.
+  go2rtc_url:
+    name: go2rtc address
+    description: For the live picture. The one of the go2rtc app of Home Assistant is already there.
+  go2rtc_username:
+    name: go2rtc user name
+  go2rtc_password:
+    name: go2rtc password
+  copy_to:
+    name: Folder for the copies
+    description: The name of a disk or network storage added in Settings > System > Storage, with the usage "Media". Empty means no copies; the videos stay on the cards.
+  keep_free_percent:
+    name: Keep free on the disk (%)
+    description: The oldest videos are deleted to keep this much free.
+  max_days:
+    name: Days to keep
+    description: 0 means as many as fit.
+  allow_system_disk:
+    name: Allow copies on the disk of Home Assistant
+    description: Off by default, because videos fill it very fast.

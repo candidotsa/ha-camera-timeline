@@ -1,0 +1,137 @@
+"""Cameras that do not exist, to try the app: they answer as yi-hack and as the
+Dafang firmware do. The videos show the time they were recorded at.
+
+    python3 tests/fake_cameras.py     (needs ffmpeg)
+
+Each camera is an address of this computer, 127.0.1.1 to 127.0.1.6, port 8800.
+User "root", password "fake". Made by AI (Claude).
+"""
+
+import asyncio
+import os
+import random
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from aiohttp import BasicAuth, web
+
+ZONE = ZoneInfo(os.environ.get("TZ", "Europe/Lisbon"))
+FILES = Path("/tmp/fake-cameras")
+KEEP = int(os.environ.get("FAKE_HOURS", "30")) * 3600
+SPEED = int(os.environ.get("FAKE_SPEED", "3000000"))  # bytes per second
+CAMS = {
+    "127.0.1.1": ("door", "yi", "0x355070"), "127.0.1.2": ("garage", "yi", "0x505050"),
+    "127.0.1.3": ("dogs", "yi", "0x605030"), "127.0.1.4": ("workshop", "yi", "0x503050"),
+    "127.0.1.5": ("garden", "yi2", "0x306030"), "127.0.1.6": ("room", "dafang", "0x603030"),
+}
+making: dict[Path, asyncio.Lock] = {}
+asked: dict[str, int] = {}
+
+
+def recorded(cam: str, minute: int) -> bool:
+    """Without the minutes when the camera was off."""
+    return random.Random(f"{cam}{minute // 1800}").random() > 0.04 and minute + 62 < time.time() and minute > time.time() - KEEP
+
+
+def moved(cam: str, minute: int) -> bool:
+    return random.Random(f"m{cam}{minute}").random() > 0.93
+
+
+async def dirs(request: web.Request) -> web.Response:
+    cam, kind, _ = CAMS[request.host.split(":")[0]]
+    out = []
+    for h in range(int(time.time()) // 3600 * 3600, int(time.time()) - KEEP - 3600, -3600):
+        if any(recorded(cam, m) for m in range(h, h + 3600, 60)):
+            local, utc = datetime.fromtimestamp(h, ZONE), datetime.fromtimestamp(h, timezone.utc)
+            name = local.strftime("%Y/%m/%d/%H") if kind == "dafang" else utc.strftime("%YY%mM%dD%HH")
+            out.append(f'{{\n"datetime":"Date: {local:%Y-%m-%d} Time: {local:%H}:00",\n"dirname":"{name}"\n}}')
+    return web.Response(text='{"records":[\n' + ",\n".join(out) + "\n]}\n", content_type="application/json")
+
+
+def start_of(folder: str) -> int:
+    n = list(map(int, re.findall(r"\d+", folder)))
+    return int(datetime(*n, tzinfo=ZONE if "/" in folder else timezone.utc).timestamp())
+
+
+async def files(request: web.Request) -> web.Response:
+    cam, kind, _ = CAMS[request.host.split(":")[0]]
+    asked[request.query["dirname"] + cam] = asked.get(request.query["dirname"] + cam, 0) + 1
+    h, out = start_of(request.query["dirname"]), []
+    for m in range(h + 3540, h - 1, -60):
+        if recorded(cam, m):
+            local = datetime.fromtimestamp(m, ZONE)
+            base = local.strftime("%Y-%m-%d_%H-%M-%S") if kind == "dafang" else ("E1" if kind == "yi2" else "") + local.strftime("%MM%SS60")
+            thumb = base + ".jpg" if kind != "dafang" or moved(cam, m) else ""
+            out.append(f'{{\n"time":"Time: {local:%H:%M}",\n"filename":"{base}.mp4",\n"thumbfilename":"{thumb}"\n}}')
+    # the real ones leave a comma at the end when a file is being written
+    tail = ",\n" if kind == "yi" and out else "\n"
+    return web.Response(text='{"error":"false",\n"records":[\n' + ",\n".join(out) + tail + "]}\n", content_type="application/json")
+
+
+async def video(request: web.Request) -> web.StreamResponse:
+    cam, kind, colour = CAMS[request.host.split(":")[0]]
+    folder, file = request.match_info["path"].rsplit("/", 1)
+    if (kind == "dafang") != (request.path.startswith("/alarm_record/")):
+        raise web.HTTPNotFound
+    h = start_of(folder)
+    n = re.findall(r"\d\d", file)
+    m = h + int(n[5 if kind == "dafang" else 0 if kind == "yi" else 0]) * 60 if kind != "dafang" else h + int(re.search(r"_\d\d-(\d\d)", file)[1]) * 60
+    if kind == "yi2":
+        m = h + int(re.match(r"E1(\d\d)M", file)[1]) * 60
+    if not recorded(cam, m):
+        raise web.HTTPNotFound
+    if file.endswith(".jpg"):
+        return web.Response(body=b"\xff\xd8\xff\xd9", content_type="image/jpeg")
+    path = FILES / cam / f"{m}.mp4"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    async with making.setdefault(path, asyncio.Lock()):
+        if not path.exists():
+            text = f"drawtext=text='{cam}  %{{pts\\:localtime\\:{m}\\:%H\\\\\\:%M\\\\\\:%S}}':fontsize=44:fontcolor=white:x=(w-tw)/2:y=(h-th)/2"
+            p = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=1280x720:r=10:d=60", "-f", "lavfi", "-i", "sine=f=300:d=60:r=16000",
+                "-vf", text + ",noise=alls=6:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "900k", "-g", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "24k", str(path) + ".tmp.mp4",
+                env={**os.environ, "TZ": str(ZONE)})
+            if await p.wait():
+                raise web.HTTPInternalServerError
+            Path(str(path) + ".tmp.mp4").rename(path)
+    size = path.stat().st_size
+    r = web.StreamResponse(headers={"Content-Type": "video/mp4"})
+    first, last = 0, size - 1
+    if ask := re.fullmatch(r"bytes=(\d+)-(\d*)", request.headers.get("Range", "")):
+        first, last = int(ask[1]), min(int(ask[2] or last), last)
+        r.set_status(206)
+        r.headers["Content-Range"] = f"bytes {first}-{last}/{size}"
+    r.content_length = last - first + 1
+    await r.prepare(request)
+    with path.open("rb") as f:
+        f.seek(first)
+        while chunk := f.read(min(65536, last + 1 - f.tell())):
+            await r.write(chunk)
+            await asyncio.sleep(len(chunk) / SPEED)
+    return r
+
+
+@web.middleware
+async def login(request: web.Request, handler):
+    if request.headers.get("Authorization") != BasicAuth("root", "fake").encode():
+        raise web.HTTPUnauthorized(headers={"WWW-Authenticate": "Basic"})
+    return await handler(request)
+
+
+async def main() -> None:
+    app = web.Application(middlewares=[login])
+    app.add_routes([web.get("/cgi-bin/eventsdir.sh", dirs), web.get("/cgi-bin/eventsfile.sh", files),
+                    web.get("/record/{path:.+}", video), web.get("/alarm_record/{path:.+}", video)])
+    runner = web.AppRunner(app)
+    await runner.setup()
+    for address in CAMS:
+        await web.TCPSite(runner, address, 8800).start()
+    print("cameras ready", file=sys.stderr)
+    await asyncio.Event().wait()
+
+
+asyncio.run(main())

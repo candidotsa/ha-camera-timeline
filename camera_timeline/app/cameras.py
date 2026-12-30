@@ -1,0 +1,191 @@
+"""Talks to the cameras: what is on the card, and the videos themselves.
+
+Made by AI (Claude).
+"""
+
+import asyncio
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import aiohttp
+
+HOUR = re.compile(r"Date: *(\d{4})-(\d\d)-(\d\d) +Time: *(\d\d)")
+# 05M00S60.mp4: minute, second and length; some models put two letters before
+YI_FILE = re.compile(r"^(?:[A-Za-z0-9]{2})?(\d\d)M(\d\d)S(\d\d)\.mp4$")
+# 2026-12-30_11-05-00.mp4 (Dafang)
+DAFANG_FILE = re.compile(r"^\d{4}-\d\d-\d\d_(\d\d)-(\d\d)-(\d\d)\.mp4$")
+SAFE_DIR = re.compile(r"^(\d{4}Y\d\dM\d\dD\d\dH|\d{4}/\d\d/\d\d(/\d\d)?)$")
+SAFE_FILE = re.compile(r"^[A-Za-z0-9_-]+\.(mp4|jpg)$")
+
+
+class CameraError(Exception):
+    """The camera did not give what was asked."""
+
+
+@dataclass
+class Hour:
+    folder: str
+    start: int
+
+
+@dataclass
+class Clip:
+    folder: str
+    file: str
+    start: int
+    length: float
+    motion: bool
+    picture: str
+
+
+def slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "camera"
+
+
+def loads(text: str) -> dict:
+    """The cameras write JSON by hand, and leave a comma at the end now and then."""
+    return json.loads(re.sub(r",(\s*[\]}])", r"\1", text))
+
+
+class Camera:
+    def __init__(self, conf: dict, session: aiohttp.ClientSession, zone: ZoneInfo) -> None:
+        self.name = conf["name"]
+        self.key = slug(self.name)
+        self.live = conf.get("live") or ""
+        self.motion_entity = conf.get("motion_entity") or ""
+        host = conf["host"].strip().removeprefix("http://").rstrip("/")
+        self.base = f"http://{host}:{conf.get('port') or 80}"
+        self.auth = None
+        if conf.get("username") or conf.get("password"):
+            self.auth = aiohttp.BasicAuth(conf.get("username") or "", conf.get("password") or "")
+        self.session = session
+        self.zone = zone
+        self.error = ""
+        # these cameras are slow: one list, or two videos, at a time
+        self.lists = asyncio.Lock()
+        self.videos = asyncio.Semaphore(2)
+        self.watching = 0.0
+        self.no_pieces = False
+
+    async def _json(self, path: str) -> dict:
+        async with self.lists:
+            try:
+                async with self.session.get(
+                    self.base + path, auth=self.auth, timeout=aiohttp.ClientTimeout(total=60, sock_connect=8)
+                ) as r:
+                    if r.status in (401, 403):
+                        raise CameraError("password")
+                    if r.status != 200:
+                        raise CameraError(f"HTTP {r.status}")
+                    data = loads(await r.text(errors="replace"))
+            except (aiohttp.ClientError, TimeoutError) as e:
+                raise CameraError("unreachable") from e
+            except ValueError as e:
+                raise CameraError("answer") from e
+        if not isinstance(data, dict) or not isinstance(data.get("records"), list):
+            raise CameraError("answer")
+        return data
+
+    async def hours(self) -> list[Hour]:
+        found = []
+        for r in (await self._json("/cgi-bin/eventsdir.sh"))["records"]:
+            when = HOUR.search(str(r.get("datetime", "")))
+            folder = str(r.get("dirname", ""))
+            if when and SAFE_DIR.match(folder):
+                y, mo, d, h = map(int, when.groups())
+                try:
+                    found.append(Hour(folder, int(datetime(y, mo, d, h, tzinfo=self.zone).timestamp())))
+                except ValueError:
+                    continue
+        return found
+
+    async def clips(self, hour: Hour) -> list[Clip]:
+        found = []
+        for r in (await self._json(f"/cgi-bin/eventsfile.sh?dirname={hour.folder}"))["records"]:
+            file, picture = str(r.get("filename", "")), str(r.get("thumbfilename", ""))
+            if not SAFE_FILE.match(picture):
+                picture = ""
+            if m := YI_FILE.match(file):
+                minute, second, length = map(int, m.groups())
+                # the Yi cameras have pictures of all the videos
+                found.append(Clip(hour.folder, file, hour.start + minute * 60 + second, length or 60, False, picture))
+            elif m := DAFANG_FILE.match(file):
+                h, minute, second = map(int, m.groups())
+                start = hour.start + minute * 60 + second
+                # a folder of the whole day
+                if hour.folder.count("/") == 2:
+                    start += h * 3600
+                found.append(Clip(hour.folder, file, start, 60, bool(picture), picture))
+        return sorted(found, key=lambda c: c.start)
+
+    def address(self, folder: str, file: str) -> str:
+        if not SAFE_DIR.match(folder) or not SAFE_FILE.match(file):
+            raise CameraError("answer")
+        return f"{self.base}/{'alarm_record' if '/' in folder else 'record'}/{folder}/{file}"
+
+    async def download(self, folder: str, file: str, to: Path) -> int:
+        """The whole file, or nothing."""
+        address = self.address(folder, file)
+        part = to.with_name(to.name + ".part")
+        async with self.videos:
+            try:
+                async with self.session.get(
+                    address,
+                    auth=self.auth,
+                    timeout=aiohttp.ClientTimeout(total=300, sock_connect=8, sock_read=20),
+                ) as r:
+                    if r.status == 404:
+                        raise CameraError("gone")
+                    if r.status != 200:
+                        raise CameraError(f"HTTP {r.status}")
+                    size = 0
+                    with part.open("wb") as f:
+                        async for chunk in r.content.iter_chunked(1 << 16):
+                            if not size and file.endswith(".mp4") and chunk[4:8] != b"ftyp":
+                                raise CameraError("answer")
+                            size += len(chunk)
+                            f.write(chunk)
+                    if not size or (r.content_length and size != r.content_length):
+                        raise CameraError("incomplete")
+                part.replace(to)
+                return size
+            except (aiohttp.ClientError, TimeoutError) as e:
+                raise CameraError("unreachable") from e
+            finally:
+                part.unlink(missing_ok=True)
+
+
+def mp4_length(path: Path) -> float | None:
+    """Seconds of video, from the index of the file."""
+    try:
+        with path.open("rb") as f:
+            end = path.stat().st_size
+            at = 0
+            while at + 8 <= end:
+                f.seek(at)
+                head = f.read(16)
+                size, kind = int.from_bytes(head[:4]), head[4:8]
+                if size == 1:
+                    size = int.from_bytes(head[8:16])
+                elif size == 0:
+                    size = end - at
+                if size < 8:
+                    return None
+                if kind == b"moov":
+                    f.seek(at + 8)
+                    box = f.read(40)
+                    if box[4:8] != b"mvhd":
+                        return None
+                    if box[8] == 1:
+                        scale, units = int.from_bytes(box[28:32]), int.from_bytes(box[32:40])
+                    else:
+                        scale, units = int.from_bytes(box[20:24]), int.from_bytes(box[24:28])
+                    return units / scale if scale and 0 < units / scale < 7200 else None
+                at += size
+    except OSError:
+        pass
+    return None
