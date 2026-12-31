@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2
+
+- Clearer English in the page, the option descriptions and the documentation, and a few fixes to
+  the Portuguese translation
+- The sound button showed the voice error as its tooltip ("The recording of your voice could not
+  be used")
+- README in Portuguese
+
 ## 0.3.1
 
 - Gentler copies: at full speed some cameras stopped answering, or lost the picture for a moment.

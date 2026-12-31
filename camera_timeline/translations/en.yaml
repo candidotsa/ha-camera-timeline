@@ -1,29 +1,29 @@
 configuration:
   cameras:
     name: Cameras
-    description: One for each camera, with the user name and password of its web page. "live" is the name of its stream in go2rtc and "motion_entity" is its motion sensor in Home Assistant; both are optional. "live_small" is a second stream of go2rtc with a smaller picture, for mobile data. "copy" says which of its videos are copied to the disk (all, only those with movement in the case of the Dafang, or none).
+    description: One entry per camera, with the username and password of its web interface. "live" is the name of its stream in go2rtc and "motion_entity" is its motion sensor in Home Assistant; both are optional. "live_small" is a second go2rtc stream with a smaller picture, for mobile data. "copy" chooses which of its videos are copied to the disk; it can be all, movement (only the videos with motion, Dafang only) or none.
   users:
     name: Users
-    description: The administrators of Home Assistant always see all the cameras. For the others, write the name or the user name that they have in Home Assistant, and the names of their cameras separated by commas; without names they see all of them. Who is not here sees none.
+    description: Home Assistant administrators always see every camera. For anyone else, enter their name or username in Home Assistant and the names of their cameras, separated by commas; with no camera names they see all of them. People who are not listed see none.
   go2rtc_url:
     name: go2rtc address
-    description: For the live picture. The one of the go2rtc app of Home Assistant is already there.
+    description: For the live view. The default is the address of the go2rtc app in Home Assistant.
   go2rtc_username:
-    name: go2rtc user name
+    name: go2rtc username
   go2rtc_password:
     name: go2rtc password
   copy_to:
-    name: Folder for the copies
-    description: The name of a disk or network storage added in Settings > System > Storage, with the usage "Media". Empty means no copies; the videos stay on the cards.
+    name: Copy folder
+    description: The name of a disk or network storage added in Settings > System > Storage with the usage "Media". Leave it empty for no copies; the videos then stay on the cards only.
   keep_free_percent:
-    name: Keep free on the disk (%)
-    description: The oldest videos are deleted to keep this much free.
+    name: Free space to keep (%)
+    description: The oldest videos are deleted to keep at least this much of the disk free.
   max_days:
     name: Days to keep
-    description: 0 means as many as fit.
+    description: 0 keeps as many as fit.
   max_hours:
     name: Hours to keep
-    description: For a limit of less than a day, such as a test on the disk of Home Assistant. Empty or 0 means no limit in hours.
+    description: A limit shorter than a day, for example to test on the Home Assistant disk. Empty or 0 means no limit in hours.
   allow_system_disk:
-    name: Allow copies on the disk of Home Assistant
-    description: Off by default, because videos fill it very fast. Set the hours to keep too; the folder is then created by the app, and at least 5 GB stay free.
+    name: Allow copies on the Home Assistant disk
+    description: Off by default, because videos fill it up very quickly. Set the hours to keep as well; the app then creates the folder and always leaves at least 5 GB free.

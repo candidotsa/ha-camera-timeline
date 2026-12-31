@@ -1,28 +1,44 @@
 # Camera Timeline for Home Assistant
 
+[Português](README.pt.md)
+
 Go back in time on your cameras with [yi-hack](https://github.com/roleoroleo) or
 [Dafang](https://github.com/candidotsa/Xiaomi-Dafang-Hacks) firmware, as in the original app: drag
 the timeline to any moment of the day, and the recording plays from there.
 
 ![The app, with a simulated camera](images/desktop.png)
 
-- All the cameras in one page, also on the phone, through Home Assistant
-- Reads what the cameras already record on their cards: no other recorder is needed
-- Zoom from 24 hours to 10 minutes, up to 8× speed, and buttons to jump between movements
-- Live picture from go2rtc
+- All your cameras on one page, also on the phone, through Home Assistant
+- Plays what the cameras already record on their SD cards: no other recorder needed
+- Zoom from 24 hours down to 10 minutes, up to 8× speed, and buttons to jump between motion events
+- Live view from go2rtc, with arrows to move cameras that have a motor and a button to talk
+  through the camera
+- Choose which cameras each Home Assistant user can see
 - Optional copies to a disk, deleting the oldest when it is almost full
 
-**First version**, made by AI (Claude) and tested only with simulated cameras. Tell us in the
-[issues](https://github.com/candidotsa/ha-camera-timeline/issues) how it goes with yours.
+**Early version**, made by AI (Claude) and tested mainly with simulated cameras. Let us know in the
+[issues](https://github.com/candidotsa/ha-camera-timeline/issues) how it works with yours.
 
 ## Installation
 
-1. In Home Assistant, **Settings > Apps > Install app**, open the menu at the top, **Repositories**, and
-   add `https://github.com/candidotsa/ha-camera-timeline`.
+1. In Home Assistant, go to **Settings > Apps > Install app**, open the menu at the top right,
+   choose **Repositories** and add `https://github.com/candidotsa/ha-camera-timeline`.
 2. Install **Camera Timeline** (Home Assistant builds it, which takes a few minutes).
-3. Fill in the [configuration](camera_timeline/DOCS.md#configuration), start it and turn on **Show in
-   sidebar**.
+3. Fill in the [configuration](camera_timeline/DOCS.md#configuration), start the app and turn on
+   **Show in sidebar**.
 
-## To try it without cameras
+## Trying it without cameras
 
-`camera_timeline/tests/fake_cameras.py` makes six cameras that do not exist.
+`camera_timeline/tests/fake_cameras.py` simulates six cameras (it needs ffmpeg). They answer on
+127.0.1.1 to 127.0.1.6, port 8800, with the username `root` and the password `fake`.
+
+## Translations
+
+Everything is written in English, with a Portuguese translation:
+
+| Part | File |
+|---|---|
+| App options (Configuration tab) | `camera_timeline/translations/<language>.yaml` |
+| The page itself | the `WORDS` table in `camera_timeline/app/public/app.js` |
+
+To add a language, copy the English entries, translate them and open a pull request.

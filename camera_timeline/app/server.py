@@ -591,7 +591,7 @@ class App:
     async def sound(self, said: bytes, rate: int) -> bytes:
         kind = sound_kind(said)
         if not kind:
-            raise CameraError("sound")
+            raise CameraError("voice")
         with tempfile.NamedTemporaryFile(dir=CACHE, prefix="voice-") as f:
             f.write(said)
             f.flush()
@@ -602,13 +602,13 @@ class App:
             try:
                 sound, trouble = await asyncio.wait_for(p.communicate(), 20)
             except TimeoutError:
-                raise CameraError("sound") from None
+                raise CameraError("voice") from None
             finally:
                 if p.returncode is None:
                     p.kill()
         if p.returncode or len(sound) < rate:
             log.warning("the voice could not be converted: %s", " / ".join(trouble.decode(errors="replace").splitlines()[:3])[:300])
-            raise CameraError("sound")
+            raise CameraError("voice")
         return sound
 
     async def streams(self, base: str, auth: aiohttp.BasicAuth | None) -> str:
