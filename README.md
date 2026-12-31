@@ -6,7 +6,12 @@ Go back in time on your cameras with [yi-hack](https://github.com/roleoroleo) or
 [Dafang](https://github.com/candidotsa/Xiaomi-Dafang-Hacks) firmware, as in the original app: drag
 the timeline to any moment of the day, and the recording plays from there.
 
-![The app, with a simulated camera](images/desktop.png)
+<p>
+  <img src="images/desktop.png" alt="The timeline of a simulated camera, with motion marks and copies" width="64%">
+  <img src="images/phone.jpg" alt="Live view on a phone, with the arrows to move the camera and the button to talk" width="30%">
+</p>
+
+<sub>On the left, a simulated camera; on the right, a real one, live on a phone with the interface in Portuguese.</sub>
 
 - All your cameras on one page, also on the phone, through Home Assistant
 - Plays what the cameras already record on their SD cards: no other recorder needed

@@ -6,7 +6,12 @@ Volta atrás no tempo nas câmaras com firmware [yi-hack](https://github.com/rol
 [Dafang](https://github.com/candidotsa/Xiaomi-Dafang-Hacks), como na app original: arrasta a linha
 do tempo para qualquer momento do dia e a gravação começa a dar a partir daí.
 
-![A app, com uma câmara simulada](images/desktop.png)
+<p>
+  <img src="images/desktop.png" alt="A linha do tempo de uma câmara simulada, com movimentos e cópias" width="64%">
+  <img src="images/phone.jpg" alt="Imagem em direto no telemóvel, com as setas para mexer a câmara e o botão para falar" width="30%">
+</p>
+
+<sub>À esquerda, uma câmara simulada; à direita, uma câmara real, em direto no telemóvel com a interface em português.</sub>
 
 - Todas as câmaras numa página, também no telemóvel, através do Home Assistant
 - Mostra o que as câmaras já gravam nos cartões: não é preciso outro gravador
