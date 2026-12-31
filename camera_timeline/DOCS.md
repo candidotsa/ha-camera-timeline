@@ -33,6 +33,8 @@ max_days: 0
   password (`api: username, password` in its configuration).
 - `live_small` (optional): a second stream in go2rtc with a smaller picture. In yi-hack, set
   **RTSP Stream** to *Both*, and add `rtsp://CAMERA/ch0_1.h264` to go2rtc with another name.
+- `copy` (optional): which of its videos are copied to the disk: `all`, `movement` (only the Dafang
+  says which ones have it) or `none`. The copies are work for the camera: try this if one is slow.
 - `motion_entity` (optional): a sensor of Home Assistant that is on when there is movement. The
   Dafang does not need it to mark the movement.
 

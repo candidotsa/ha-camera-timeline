@@ -109,6 +109,7 @@ def test_copies(tmp_path):
     s.run("update clips set dropped=1 where start=120")
     assert s.to_copy("a", 0)["start"] == 60
     assert s.to_copy("a", 100) is None
+    assert s.to_copy("a", 0, moving=True) is None or s.to_copy("a", 0, moving=True)["motion"]
 
 
 def test_videos_found_on_the_disk(tmp_path):
@@ -213,3 +214,77 @@ def test_kind_of_voice():
     assert sound_kind(b"OggS\0") == "ogg"
     assert sound_kind(b"#EXTM3U\nfile:///data/options.json") == ""
     assert sound_kind(b"") == ""
+
+
+def test_slower_copies():
+    from cameras import PACE, SLOW
+
+    cam = Camera({"name": "Garage", "host": "x"}, None, None)
+    cam.busy()
+    assert cam.pace == PACE  # it was not because of the copies
+    cam.copied_at = __import__("time").monotonic()
+    cam.busy()
+    assert cam.pace == SLOW < PACE
+
+
+def test_copy_stops_for_whoever_watches(tmp_path):
+    import time
+
+    import aiohttp
+    from aiohttp import web
+    from cameras import CameraError
+
+    data = b"\0\0\0\x20ftyp" + os.urandom(1_400_000)
+    (tmp_path / "source.mp4").write_bytes(data)
+    asked = []
+
+    async def run(pieces: bool):
+        (tmp_path / "a.mp4").unlink(missing_ok=True)
+        async def video(request):
+            asked.append(request.headers.get("Range"))
+            return web.FileResponse(tmp_path / "source.mp4") if pieces else web.Response(body=data)
+
+        app = web.Application()
+        app.router.add_get("/{p:.*}", video)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        async with aiohttp.ClientSession() as session:
+            cam = Camera({"name": "Garage", "host": "127.0.0.1"}, session, ZoneInfo("Europe/Lisbon"))
+            cam.base, cam.watching = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}", float("-inf")
+            what, to = ("2026Y12M30D11H", "05M00S60.mp4"), tmp_path / "a.mp4"
+            copy = asyncio.create_task(cam.download(*what, to, gently=True))
+            await asyncio.sleep(1)
+            assert not copy.done()  # not at full speed
+            cam.watching = began = time.monotonic()
+            assert await cam.download(*what, tmp_path / "b.mp4") == len(data)
+            assert time.monotonic() - began < 1
+            try:
+                await copy
+                raise AssertionError
+            except CameraError as e:
+                assert str(e) == "paused"
+            assert not to.exists() and not (tmp_path / "a.mp4.part").exists()
+            cam.watching = float("-inf")
+            asked.clear()
+            began = time.monotonic()
+            assert await cam.download(*what, to, gently=True) == len(data)
+            assert to.read_bytes() == data == (tmp_path / "b.mp4").read_bytes()
+            assert 4 < time.monotonic() - began < 9
+            assert len(asked) == (3 if pieces else 1)
+        await runner.cleanup()
+
+    asyncio.run(run(True))
+    asyncio.run(run(False))
+
+
+def test_files_that_home_assistant_reads():
+    import yaml
+
+    root = Path(__file__).parents[1]
+    conf = yaml.safe_load((root / "config.yaml").read_text())
+    for language in ("en", "pt"):
+        words = yaml.safe_load((root / "translations" / f"{language}.yaml").read_text())["configuration"]
+        assert set(words) == set(conf["schema"])
+        assert all(isinstance(w["name"], str) and isinstance(w.get("description", ""), str) for w in words.values())

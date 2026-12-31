@@ -1,7 +1,7 @@
 configuration:
   cameras:
     name: Câmaras
-    description: Uma para cada câmara, com o utilizador e a palavra-passe da página dela. "live" é o nome do fluxo no go2rtc e "motion_entity" é o sensor de movimento no Home Assistant; os dois são opcionais. "live_small" é um segundo fluxo do go2rtc com uma imagem mais pequena, para os dados móveis.
+    description: Uma para cada câmara, com o utilizador e a palavra-passe da página dela. "live" é o nome do fluxo no go2rtc e "motion_entity" é o sensor de movimento no Home Assistant; os dois são opcionais. "live_small" é um segundo fluxo do go2rtc com uma imagem mais pequena, para os dados móveis. "copy" diz que vídeos dela são copiados para o disco. Pode ser all (todos), movement (só os que têm movimento, e só na Dafang) ou none (nenhum).
   users:
     name: Utilizadores
     description: Os administradores do Home Assistant veem sempre todas as câmaras. Para os outros, escreve o nome ou o nome de utilizador que têm no Home Assistant e os nomes das câmaras deles, separados por vírgulas; sem nomes, veem todas. Quem não estiver aqui não vê nenhuma.

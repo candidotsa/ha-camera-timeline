@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Gentler copies: at full speed some cameras stopped answering, or lost the picture for a moment.
+  The videos are now copied in pieces, with a rest between them that is longer for a slow camera
+- `copy`, for each camera: all its videos, only those with movement (Dafang), or none
+- A copy that is being made stops at once when somebody opens a video of that camera
+
 ## 0.3.0
 
 - Live: arrows to move the cameras that have a motor, and a button to talk (hold it, talk, let go)

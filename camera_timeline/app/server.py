@@ -114,6 +114,8 @@ class App:
             if cam.error != str(e):
                 log.warning("%s: %s", cam.name, e)
             cam.error = str(e)
+            if cam.error == "unreachable":
+                cam.busy()
             return 60
         if time.monotonic() - cam.known_at > 6 * 3600:
             try:
@@ -297,12 +299,16 @@ class App:
         return 86400
 
     async def copy(self, cam: Camera) -> float:
+        if cam.copying == "none":
+            return 3600
         if not self.check_disk():
             return 60
         # whoever is watching goes first
         if time.monotonic() - cam.watching < 20:
             return 5
-        row = self.store.to_copy(cam.key, self.horizon())
+        if cam.error == "unreachable":
+            return 20  # let it recover
+        row = self.store.to_copy(cam.key, self.horizon(), cam.copying == "movement")
         if row is None:
             return 20
         if self.is_full() and row["start"] < (self.store.one("select min(start) from clips where path is not null")[0] or 0):
@@ -317,15 +323,19 @@ class App:
                 await asyncio.to_thread(shutil.copyfile, cached, to)
                 size = to.stat().st_size
             else:
-                size = await cam.download(row["folder"], row["file"], to)
+                size = await cam.download(row["folder"], row["file"], to, gently=True)
             if row["picture"] and row["motion"]:
                 await cam.download(row["folder"], row["picture"], to.with_suffix(".jpg"))
         except CameraError as e:
             if str(e) == "gone" and not to.is_file():
                 self.store.gone(row["id"])
                 return 0.2
+            if str(e) == "paused":
+                return 5
+            if str(e) == "unreachable":
+                cam.busy()
             if not to.is_file():
-                return 30
+                return 60
             size = to.stat().st_size
         except OSError as e:
             log.warning("could not write to the disk: %s", e.strerror)
@@ -333,7 +343,7 @@ class App:
             return 60
         self.store.run("update clips set path=?, size=? where id=?", str(name), size, row["id"])
         self.measure(row["id"], to)
-        return 0.2
+        return 3
 
     async def make_room(self) -> float:
         if not self.check_disk():

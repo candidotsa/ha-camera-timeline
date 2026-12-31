@@ -108,8 +108,8 @@ class Store:
             "select id,start,length,motion,path is not null as copied from clips "
             "where cam=? and start<? and start+length>? order by start", cam, end, start)
 
-    def to_copy(self, cam: str, since: int) -> sqlite3.Row | None:
+    def to_copy(self, cam: str, since: int, moving: bool = False) -> sqlite3.Row | None:
         """The newest first: they are the ones that matter if the disk is small."""
         return self.one(
             "select * from clips where cam=? and path is null and dropped=0 and on_card=1 and start>=? "
-            "order by start desc limit 1", cam, since)
+            "and (motion=1 or ?=0) order by start desc limit 1", cam, since, int(moving))

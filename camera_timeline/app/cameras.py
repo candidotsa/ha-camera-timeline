@@ -5,6 +5,8 @@ Made by AI (Claude).
 
 import asyncio
 import json
+import logging
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -43,6 +45,11 @@ class Clip:
     picture: str
 
 
+PACE, SLOW = (int(n) for n in os.environ.get("CT_PACE", "200000,125000").split(","))
+PIECE = 512 << 10
+log = logging.getLogger("timeline")
+
+
 def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "camera"
 
@@ -67,6 +74,8 @@ class Camera:
         self.rate = 16000
         self.speaking = asyncio.Lock()
         self.quiet_at = 0.0
+        self.copying = conf.get("copy") or "all"
+        self.copied_at = self.slow_until = float("-inf")
         self.motion_entity = conf.get("motion_entity") or ""
         host = conf["host"].strip().removeprefix("http://").rstrip("/")
         self.base = f"http://{host}:{conf.get('port') or 80}"
@@ -183,32 +192,73 @@ class Camera:
             raise CameraError("answer")
         return f"{self.base}/{'alarm_record' if '/' in folder else 'record'}/{folder}/{file}"
 
-    async def download(self, folder: str, file: str, to: Path) -> int:
-        """The whole file, or nothing."""
+    @property
+    def pace(self) -> int:
+        """Bytes per second for the copies. A minute of video has about 6 MB, so even
+        the slow one keeps up with the camera. At full speed some cameras are too
+        busy to answer anything else."""
+        return SLOW if time.monotonic() < self.slow_until else PACE
+
+    def busy(self) -> None:
+        """The camera has stopped answering, perhaps because of the copies."""
+        if time.monotonic() - self.copied_at < 180:
+            if time.monotonic() >= self.slow_until:
+                log.info("%s: slower copies for an hour", self.name)
+            self.slow_until = time.monotonic() + 3600
+
+    async def rest(self, seconds: float) -> None:
+        """Between two pieces of a copy, unless somebody wants to see this camera."""
+        end = time.monotonic() + seconds
+        while True:
+            self.copied_at = time.monotonic()
+            if self.copied_at - self.watching < 5:
+                raise CameraError("paused")
+            if self.copied_at >= end:
+                return
+            await asyncio.sleep(min(0.25, end - self.copied_at))
+
+    async def download(self, folder: str, file: str, to: Path, gently: bool = False) -> int:
+        """The whole file, or nothing. Gently: a piece at a time, with a rest longer than
+        the time that the camera needed for it, and only while nobody watches."""
         address = self.address(folder, file)
         part = to.with_name(to.name + ".part")
+        size, total, hide = 0, None, HideEmpty()
         async with self.videos:
             try:
-                async with self.session.get(
-                    address,
-                    auth=self.auth,
-                    timeout=aiohttp.ClientTimeout(total=300, sock_connect=8, sock_read=20),
-                ) as r:
-                    if r.status == 404:
-                        raise CameraError("gone")
-                    if r.status != 200:
-                        raise CameraError(f"HTTP {r.status}")
-                    size, hide = 0, HideEmpty()
-                    with part.open("wb") as f:
-                        async for chunk in r.content.iter_chunked(1 << 16):
-                            if not size and file.endswith(".mp4") and chunk[4:8] != b"ftyp":
-                                raise CameraError("answer")
-                            size += len(chunk)
-                            for whole in hide.pass_on(chunk):
-                                f.write(whole)
-                        f.write(hide.rest())
-                    if not size or (r.content_length and size != r.content_length):
-                        raise CameraError("incomplete")
+                with part.open("wb") as f:
+                    while total is None or size < total:
+                        began, before = time.monotonic(), size
+                        async with self.session.get(
+                            address, auth=self.auth, headers={"Range": f"bytes={size}-{size + PIECE - 1}"} if gently else {},
+                            timeout=aiohttp.ClientTimeout(total=300, sock_connect=8, sock_read=20),
+                        ) as r:
+                            if r.status == 404:
+                                raise CameraError("gone")
+                            whole = re.fullmatch(r"bytes (\d+)-\d+/(\d+)", r.headers.get("Content-Range", ""))
+                            if r.status == 206 and whole and int(whole[1]) == size and total in (None, int(whole[2])):
+                                total = int(whole[2])
+                            elif r.status == 200 and not size:
+                                total = r.content_length or 0  # it gives only all of it
+                            else:
+                                raise CameraError(f"HTTP {r.status}")
+                            async for chunk in r.content.iter_chunked(1 << 16):
+                                if not size and file.endswith(".mp4") and chunk[4:8] != b"ftyp":
+                                    raise CameraError("answer")
+                                size += len(chunk)
+                                for ready in hide.pass_on(chunk):
+                                    f.write(ready)
+                                if gently:
+                                    # only a camera that does not give pieces goes on for longer
+                                    late = began + (size - before) / self.pace - time.monotonic()
+                                    await self.rest(late if size - before > PIECE else 0)
+                            if size == before or (total and size > total):
+                                raise CameraError("incomplete")
+                        if not total:
+                            break
+                        if gently and size < total:
+                            took = time.monotonic() - began
+                            await self.rest(max(took * 1.5, (size - before) / self.pace - took))
+                    f.write(hide.rest())
                 part.replace(to)
                 return size
             except (aiohttp.ClientError, TimeoutError) as e:
