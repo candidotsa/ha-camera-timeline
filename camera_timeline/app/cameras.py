@@ -6,6 +6,7 @@ Made by AI (Claude).
 import asyncio
 import json
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -60,6 +61,12 @@ class Camera:
         # whether its videos have a small picture too; None is not known yet
         self.small: bool | None = None
         self.small_at = 0.0
+        # what the camera can do, from its status page
+        self.known_at = float("-inf")
+        self.ptz = self.talk = False
+        self.rate = 16000
+        self.speaking = asyncio.Lock()
+        self.quiet_at = 0.0
         self.motion_entity = conf.get("motion_entity") or ""
         host = conf["host"].strip().removeprefix("http://").rstrip("/")
         self.base = f"http://{host}:{conf.get('port') or 80}"
@@ -96,6 +103,48 @@ class Camera:
         if not isinstance(data, dict) or not isinstance(data.get("records"), list):
             raise CameraError("answer")
         return data
+
+    async def _ask(self, path: str, data: bytes | None = None, wait: float = 15) -> dict:
+        try:
+            async with self.session.request(
+                "GET" if data is None else "POST", self.base + path, data=data, auth=self.auth,
+                timeout=aiohttp.ClientTimeout(total=wait, sock_connect=8),
+            ) as r:
+                if r.status == 401:
+                    raise CameraError("password")
+                said = loads(await r.text(errors="replace"))
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise CameraError("unreachable") from e
+        except ValueError as e:
+            raise CameraError("answer") from e
+        if not isinstance(said, dict):
+            raise CameraError("answer")
+        return said
+
+    async def know(self) -> None:
+        said = await self._ask("/cgi-bin/status.json", wait=30)
+        self.ptz = said.get("ptz") == "yes"
+        self.talk = True
+        # the Dafang plays 8000 samples per second, and the Yi cameras 16000
+        self.rate = 8000 if "dafang" in str(said.get("model_suffix")).lower() else 16000
+        self.known_at = time.monotonic()
+
+    async def move(self, where: str) -> None:
+        said = await self._ask(f"/cgi-bin/ptz.sh?dir={where}&time=0.3")
+        if said.get("error") == "true":
+            raise CameraError("move")
+
+    async def speak(self, sound: bytes) -> None:
+        """Plays sound: 16 bit, one channel, with the rate of the camera."""
+        path, before = "/cgi-bin/speaker.sh", b""
+        if self.rate == 16000:
+            # the script of the Yi cameras takes the first line for the start of a
+            # form and cuts it, unless it is empty; the two bytes are one sample
+            path, before = path + "?vol=1", b"\n\0"
+        said = await self._ask(path, before + sound, wait=60)
+        if said.get("error") == "true":
+            why = str(said.get("description", ""))
+            raise CameraError("busy" if "busy" in why else "speaker")
 
     async def hours(self) -> list[Hour]:
         found = []
@@ -236,6 +285,15 @@ def mp4_tracks(path: Path) -> str:
     except OSError:
         pass
     return "no index"
+
+
+def sound_kind(data: bytes) -> str:
+    """What a browser has recorded, as ffmpeg calls it, or nothing."""
+    if data[:4] == b"\x1aE\xdf\xa3":
+        return "matroska"
+    if data[4:8] == b"ftyp":
+        return "mov"
+    return "ogg" if data[:4] == b"OggS" else ""
 
 
 def boxes(data: bytes, at: int, end: int):

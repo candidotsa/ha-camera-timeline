@@ -1,6 +1,6 @@
 /* Made by AI (Claude) */
-:root { --bg: #f4f5f7; --card: #fff; --text: #1b1f24; --soft: #5c6670; --line: #d5dae0; --accent: #0277a8; --rec: #8fbfe6; --mov: #d8602f; --off: #e6e9ed; color-scheme: light; }
-@media (prefers-color-scheme: dark) { :root { --bg: #111417; --card: #1c2025; --text: #e8ebee; --soft: #a3adb7; --line: #343b43; --accent: #4db6e2; --rec: #356a94; --mov: #f0824f; --off: #262b31; color-scheme: dark; } }
+:root { --bg: #f4f5f7; --card: #fff; --text: #1b1f24; --soft: #5c6670; --line: #d5dae0; --accent: #0277a8; --rec: #8fbfe6; --mov: #d8602f; --copy: #2e8b57; --off: #e6e9ed; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111417; --card: #1c2025; --text: #e8ebee; --soft: #a3adb7; --line: #343b43; --accent: #4db6e2; --rec: #356a94; --mov: #f0824f; --copy: #58b883; --off: #262b31; color-scheme: dark; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; }
@@ -34,6 +34,16 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 #legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--soft); font-size: 13px; margin: 10px 2px 0; }
 #legend b { font-weight: 400; } #legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; }
 .rec { background: var(--rec); } .mov { background: var(--mov); }
+.copy { background: var(--copy); }
+.live #note { inset: 40px 0 auto; padding: 8px 14px; }
+#mic, #pad button { background: rgba(0,0,0,.5); border-color: rgba(255,255,255,.35); color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; padding: 0; }
+#mic { position: absolute; left: 10px; bottom: 10px; width: 56px; height: 56px; border-radius: 50%; }
+#mic svg { width: 26px; height: 26px; }
+#mic.on { background: #c62828; border-color: #fff; }
+#pad { position: absolute; right: 10px; bottom: 10px; display: grid; grid-template: repeat(3, 42px) / repeat(3, 42px); }
+#pad button { border-radius: 50%; }
+#pad button:active { background: var(--accent); }
+#pad [data-t=up] { grid-area: 1/2; } #pad [data-t=left] { grid-area: 2/1; } #pad [data-t=right] { grid-area: 2/3; } #pad [data-t=down] { grid-area: 3/2; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #screen:fullscreen { border-radius: 0; aspect-ratio: auto; }
 @media (max-width: 520px) { #zoom { margin-left: 0; } #live { flex-grow: 1; } #controls { justify-content: stretch; } #controls > * { flex: 1 0 auto; padding: 0 6px; } }

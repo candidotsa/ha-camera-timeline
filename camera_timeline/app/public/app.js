@@ -6,7 +6,7 @@ const WORDS = {
 		movement: 'Movement', line: 'Time of the recording', nothing: 'Nothing recorded on this day.', gap: 'Nothing recorded at this time.', recording: 'Recording',
 		gone: 'The camera has already deleted this video.', unreachable: 'The camera does not answer.', password: 'The camera refused the user name or the password. Check the configuration of the app.',
 		answer: 'The camera gave an answer that this app does not understand.', failed: 'The video could not be brought from the camera.', codec: 'This browser cannot play this video. If the camera records in H.265, change it to H.264.',
-		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', noname: 'No live picture: go2rtc has no "{live}". Write one of these names in "{field}", in the configuration of the app: {names}', quality: 'Quality', high: 'High', low: 'Low', qauto: 'Low on mobile data, high on Wi-Fi', no: 'You have no cameras here. An administrator can add your name to the users, in the configuration of the app.', unknown: 'Home Assistant did not say who you are, so no cameras are shown. An administrator can see why in the log of the app.', nologin: 'No live picture: go2rtc asks for a user name and a password. Fill in go2rtc_username and go2rtc_password in the configuration of the app.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
+		nocams: 'No cameras yet. Add them in the configuration of the app, in Home Assistant.', noname: 'No live picture: go2rtc has no "{live}". Write one of these names in "{field}", in the configuration of the app: {names}', card: 'card', copy: 'copy', copied: 'Copied', up: 'Up', down: 'Down', left: 'Left', right: 'Right', move: 'The camera did not move.', mic: 'Hold to talk', talk: 'Talk now, and let go at the end.', hold: 'Hold the button while you talk.', sending: 'Sending…', sent: 'The camera is playing it.', busy: 'The camera is still playing. Try again in a moment.', speaker: 'The camera did not play it. See whether its speaker is on, in yi-hack.', sound: 'The recording of your voice could not be used.', nomic: 'The browser did not give access to the microphone.', https: 'The microphone only works when Home Assistant is opened with https.', quality: 'Quality', high: 'High', low: 'Low', qauto: 'Low on mobile data, high on Wi-Fi', no: 'You have no cameras here. An administrator can add your name to the users, in the configuration of the app.', unknown: 'Home Assistant did not say who you are, so no cameras are shown. An administrator can see why in the log of the app.', nologin: 'No live picture: go2rtc asks for a user name and a password. Fill in go2rtc_username and go2rtc_password in the configuration of the app.', nolive: 'No live picture: go2rtc does not answer, or does not know this camera.',
 		damaged: 'This video is damaged.', nomove: 'No more movement on this day.', disk: 'Disk', free: 'free', missing: 'The disk for the copies is not there. The videos are still on the cards.',
 		system: 'The folder for the copies is on the disk of Home Assistant itself, so nothing is copied.', app: 'The app does not answer. Trying again…' },
 	pt: { prev: 'Movimento anterior', back: 'Recuar 10 segundos', play: 'Reproduzir', pause: 'Pausar', fwd: 'Avançar 10 segundos', next: 'Movimento seguinte', speed: 'Velocidade',
@@ -14,7 +14,7 @@ const WORDS = {
 		movement: 'Movimento', line: 'Hora da gravação', nothing: 'Nada gravado neste dia.', gap: 'Nada gravado a esta hora.', recording: 'Gravação',
 		gone: 'A câmara já apagou este vídeo.', unreachable: 'A câmara não responde.', password: 'A câmara recusou o utilizador ou a palavra-passe. Verifica a configuração da app.',
 		answer: 'A câmara deu uma resposta que esta app não entende.', failed: 'Não foi possível trazer o vídeo da câmara.', codec: 'Este browser não consegue abrir este vídeo. Se a câmara gravar em H.265, muda-a para H.264.',
-		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', noname: 'Sem imagem em direto: o go2rtc não tem "{live}". Na configuração da app, põe em "{field}" um destes nomes: {names}', quality: 'Qualidade', high: 'Alta', low: 'Baixa', qauto: 'Baixa em dados móveis, alta em Wi-Fi', no: 'Não tens câmaras aqui. Um administrador pode juntar o teu nome aos utilizadores, na configuração da app.', unknown: 'O Home Assistant não disse quem és, por isso não aparecem câmaras. Um administrador pode ver a razão no registo da app.', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
+		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', noname: 'Sem imagem em direto: o go2rtc não tem "{live}". Na configuração da app, põe em "{field}" um destes nomes: {names}', card: 'cartão', copy: 'cópia', copied: 'Copiado', up: 'Cima', down: 'Baixo', left: 'Esquerda', right: 'Direita', move: 'A câmara não se mexeu.', mic: 'Carrega sem largar para falar', talk: 'Fala agora e larga no fim.', hold: 'Carrega sem largar enquanto falas.', sending: 'A enviar…', sent: 'A câmara está a reproduzir.', busy: 'A câmara ainda está a reproduzir. Tenta daqui a pouco.', speaker: 'A câmara não reproduziu. Vê no yi-hack se o altifalante está ligado.', sound: 'Não foi possível usar a gravação da tua voz.', nomic: 'O browser não deu acesso ao microfone.', https: 'O microfone só funciona quando abres o Home Assistant por https.', quality: 'Qualidade', high: 'Alta', low: 'Baixa', qauto: 'Baixa em dados móveis, alta em Wi-Fi', no: 'Não tens câmaras aqui. Um administrador pode juntar o teu nome aos utilizadores, na configuração da app.', unknown: 'O Home Assistant não disse quem és, por isso não aparecem câmaras. Um administrador pode ver a razão no registo da app.', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
 		damaged: 'Este vídeo está estragado.', nomove: 'Não há mais movimento neste dia.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
 		system: 'A pasta das cópias está no disco do próprio Home Assistant, por isso nada é copiado.', app: 'A app não responde. A tentar de novo…' },
 };
@@ -24,7 +24,7 @@ const $ = id => document.getElementById(id);
 const ZOOMS = [[86400, '24 h'], [21600, '6 h'], [3600, '1 h'], [600, '10 min']];
 const SPEEDS = [1, 2, 4, 8];
 
-const S = { cams: [], cam: null, day: null, clips: [], bars: [], moves: [], at: 0, want: false, speed: 1, zoom: 21600, clip: null, live: false, muted: false, zone: 'UTC', ask: 0, repair: new Set(), nosmall: new Set(), quality: 'auto' };
+const S = { cams: [], cam: null, day: null, clips: [], bars: [], moves: [], copies: [], at: 0, want: false, speed: 1, zoom: 21600, clip: null, live: false, muted: false, zone: 'UTC', ask: 0, repair: new Set(), nosmall: new Set(), quality: 'auto' };
 let front = $('a'), rear = $('b'), offset = 0;
 const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem('ct-' + k); localStorage.setItem('ct-' + k, v); } catch { return null; } };
 
@@ -54,6 +54,9 @@ function take(d) {
 	const all = [...S.clips.filter(c => c.moved).map(c => [c.start, c.start + c.length]), ...d.movement].sort((a, b) => a[0] - b[0]);
 	S.bars = [];
 	for (const c of S.clips) { const l = S.bars.at(-1), e = c.start + c.length; if (l && c.start <= l[1] + 2) l[1] = e; else S.bars.push([c.start, e]); }
+	S.copies = [];
+	for (const c of S.clips) if (c.copied) { const l = S.copies.at(-1), e = c.start + c.length; if (l && c.start <= l[1] + 2) l[1] = e; else S.copies.push([c.start, e]); }
+	$('copied').hidden = !S.copies.length;
 	S.moves = [];
 	for (const m of all) { const l = S.moves.at(-1); if (l && m[0] <= l[1] + 5) l[1] = Math.max(l[1], m[1]); else S.moves.push([...m]); }
 	if (S.clip) S.clip = S.clips.find(c => c.id === S.clip.id) || S.clip;
@@ -82,6 +85,7 @@ async function refresh() {
 		S.cams = s.cameras; S.why = s.why;
 		if (S.cam) S.cam = S.cams.find(c => c.key === S.cam.key) || S.cam;
 		if (known !== S.cams.map(c => c.key).join()) buttons();
+		icons();
 		[...$('cams').children].forEach((b, i) => { b.classList.toggle('bad', !!S.cams[i].error); b.title = S.cams[i].error ? T(WORDS.en[S.cams[i].error] ? S.cams[i].error : 'failed') : ''; });
 		const g = n => (n / 1e9).toLocaleString(lang, { maximumFractionDigits: n < 1e10 ? 1 : 0 }) + ' GB';
 		$('diskline').textContent = !s.disk ? '' : s.disk.error ? T(s.disk.error) : `${T('disk')}: ${g(s.disk.videos)} (${g(s.disk.free)} ${T('free')})`;
@@ -211,6 +215,8 @@ function icons() {
 	$('sound').setAttribute('aria-pressed', !S.muted);
 	$('speed').textContent = S.speed + '×';
 	$('live').setAttribute('aria-pressed', S.live);
+	$('screen').classList.toggle('live', S.live);
+	$('pad').hidden = !S.live || !S.cam?.ptz; $('mic').hidden = !S.live || !S.cam?.talk;
 }
 
 // ---- live, from go2rtc -------------------------------------------------------
@@ -218,7 +224,7 @@ function icons() {
 let socket = null;
 function stopLive() {
 	if (!S.live) return;
-	S.live = false;
+	S.live = false; endTalk(false); closeMic(); say('');
 	socket?.close(); socket = null;
 	const v = $('l'); v.pause(); v.removeAttribute('src'); v.srcObject = null; v.load(); v.hidden = true;
 	front.hidden = false;
@@ -269,6 +275,70 @@ function goLive() {
 	ws.onclose = fail;
 }
 
+// ---- moving the camera and talking to it, while live ------------------------
+
+const brief = m => { say(m); setTimeout(() => { if ($('note').textContent === m) say(''); }, 3000); };
+const post = async (path, body) => { const r = await fetch('api/' + path, { method: 'POST', body }); if (!r.ok) throw new Error(r.status); return r.json(); };
+// a press that lasts goes on step by step, so a lost connection never leaves the camera turning
+function whileHeld(b, start, end) {
+	b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); b.focus(); b.setPointerCapture(e.pointerId); start(); });
+	for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, end);
+	b.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) start(); } });
+	b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); end(); } });
+	b.addEventListener('blur', end);
+	b.addEventListener('contextmenu', e => e.preventDefault());
+}
+let turning = null;
+for (const b of $('pad').children) whileHeld(b, async () => {
+	const me = turning = {}, cam = S.cam;
+	do {
+		let r;
+		try { r = await post(`move?cam=${cam.key}&dir=${b.dataset.t}`); } catch { r = { error: 'app' }; }
+		if (r.error) { brief(T(WORDS.en[r.error] ? r.error : 'move')); break; }
+	} while (turning === me && S.live && S.cam === cam);
+}, () => { turning = null; });
+
+let mic = null, talking = null, micTimer = 0;
+function closeMic() { clearTimeout(micTimer); mic?.getTracks().forEach(t => t.stop()); mic = null; }
+async function startTalk() {
+	if (talking) return;
+	if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { brief(T(isSecureContext ? 'nomic' : 'https')); return; }
+	const me = talking = { cam: S.cam, parts: [], send: true };
+	clearTimeout(micTimer);
+	if (!mic) {
+		let m;
+		try { m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); } catch { if (talking === me) talking = null; brief(T('nomic')); return; }
+		if (!S.live) { m.getTracks().forEach(t => t.stop()); if (talking === me) talking = null; return; }
+		mic = m;
+	}
+	if (talking !== me) { micTimer = setTimeout(closeMic, 20000); brief(T('hold')); return; }
+	const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
+	const rec = me.rec = new MediaRecorder(mic, type ? { mimeType: type } : {});
+	rec.ondataavailable = e => { if (e.data.size) me.parts.push(e.data); };
+	rec.onstart = () => { me.at = Date.now(); if (talking === me) { $('mic').classList.add('on'); say(T('talk')); } };
+	rec.onstop = () => sendTalk(me);
+	$('l').muted = true;  // what the camera hears would come back
+	rec.start();
+	me.timer = setTimeout(() => endTalk(true), 14500);
+}
+function endTalk(send = true) {
+	const me = talking;
+	if (!me) return;
+	talking = null; me.send = send; clearTimeout(me.timer);
+	$('mic').classList.remove('on'); $('l').muted = S.muted;
+	if (me.rec?.state === 'recording') me.rec.stop();
+}
+async function sendTalk(me) {
+	clearTimeout(micTimer); micTimer = setTimeout(closeMic, 20000);
+	if (!me.send || !S.live || S.cam.key !== me.cam.key) return;
+	if (!me.at || Date.now() - me.at < 400) { brief(T('hold')); return; }
+	say(T('sending'));
+	let r;
+	try { r = await post(`talk?cam=${me.cam.key}`, new Blob(me.parts, { type: 'application/octet-stream' })); } catch { r = { error: 'app' }; }
+	if (S.live && !talking) brief(T(r.error ? (WORDS.en[r.error] ? r.error : 'speaker') : 'sent'));
+}
+whileHeld($('mic'), startTalk, () => endTalk());
+
 // ---- the timeline ------------------------------------------------------------
 
 const line = $('line'), pen = line.getContext('2d');
@@ -287,6 +357,7 @@ function draw() {
 		const bars = (list, colour, y, tallness) => { pen.fillStyle = colour; for (const [a, b] of list) { const p = x(a), q = x(b); if (q > 0 && p < w) pen.fillRect(p, y, Math.max(1.5, q - p), tallness); } };
 		bars(S.bars, css('--rec'), top, tall);
 		bars(S.moves, css('--mov'), top, tall);
+		bars(S.copies, css('--copy'), top + tall + 2, 4);
 	}
 	const step = S.zoom > 40000 ? 10800 : S.zoom > 10000 ? 3600 : S.zoom > 2000 ? 600 : 60;
 	pen.font = '12px system-ui, sans-serif'; pen.textAlign = 'center';
@@ -300,7 +371,7 @@ function draw() {
 	pen.beginPath(); pen.moveTo(w / 2 - 6, h - 1); pen.lineTo(w / 2 + 6, h - 1); pen.lineTo(w / 2, h - 9); pen.fill();
 	$('when').textContent = S.start ? (S.live ? clock(now()) : `${parts(S.at, { day: '2-digit', month: '2-digit' })} ${clock(S.at)}`) : '';
 	const seen = (S.live ? $('l') : front).videoHeight;
-	$('tag').textContent = (S.live ? T('live') : S.clip ? T('recording') : '') + (seen && (S.live || S.clip) ? ` · ${seen}p` : '');
+	$('tag').textContent = (S.live ? T('live') : S.clip ? `${T('recording')} · ${T(S.clip.copied ? 'copy' : 'card')}` : '') + (seen && (S.live || S.clip) ? ` · ${seen}p` : '');
 	line.setAttribute('aria-valuenow', Math.round(at - S.start || 0)); line.setAttribute('aria-valuetext', clock(at));
 	line.setAttribute('aria-valuemin', 0); line.setAttribute('aria-valuemax', 86400);
 	const save = $('save');
@@ -362,7 +433,7 @@ $('back').onclick = () => step(-10); $('fwd').onclick = () => step(10);
 $('play').onclick = () => { if (S.live) { stopLive(); seek(S.at); } setPlay(!S.want); };
 $('speed').onclick = () => { S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; front.playbackRate = S.speed; icons(); };
 $('quality').onclick = () => { S.quality = { auto: 'high', high: 'low', low: 'auto' }[S.quality]; remember('quality', S.quality); quality(); };
-$('sound').onclick = () => { S.muted = !S.muted; front.muted = $('l').muted = S.muted; icons(); };
+$('sound').onclick = () => { S.muted = !S.muted; front.muted = S.muted; $('l').muted = S.muted || !!talking; icons(); };
 $('live').onclick = () => { if (S.live) { stopLive(); if (S.clips.length) seek(S.clips.at(-1).start); } else goLive(); };
 $('full').onclick = () => { const s = $('screen'); if (document.fullscreenElement) document.exitFullscreen(); else if (s.requestFullscreen) s.requestFullscreen(); else (S.live ? $('l') : front).webkitEnterFullscreen?.(); };
 $('pday').onclick = () => openDay(shift(S.day, -1), S.at - 86400);

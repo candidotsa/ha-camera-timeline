@@ -6,7 +6,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path[:0] = [str(Path(__file__).parents[1] / "app"), str(Path(__file__).parent)]
-from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, HideEmpty, Hour, clock_error, loads, mp4_length, slug, small_video  # noqa: E402
+from cameras import SAFE_DIR, SAFE_FILE, Camera, Clip, HideEmpty, Hour, clock_error, loads, mp4_length, slug, small_video, sound_kind  # noqa: E402
 from people import People  # noqa: E402
 from store import Store  # noqa: E402
 
@@ -205,3 +205,11 @@ def test_who_sees_what():
         assert await look("j", **{"X-Remote-User-Name": "john"}) == (False, None, "")
 
     asyncio.run(run())
+
+
+def test_kind_of_voice():
+    assert sound_kind(b"\x1aE\xdf\xa3\x01") == "matroska"
+    assert sound_kind(b"\0\0\0\x1cftypiso5") == "mov"
+    assert sound_kind(b"OggS\0") == "ogg"
+    assert sound_kind(b"#EXTM3U\nfile:///data/options.json") == ""
+    assert sound_kind(b"") == ""

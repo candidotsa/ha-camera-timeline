@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Live: arrows to move the cameras that have a motor, and a button to talk (hold it, talk, let go)
+- The corner of the picture says whether a recording comes from the card or from the copy, and a
+  green line under the timeline shows what has been copied
+
 ## 0.2.1
 
 - `max_hours`: keep the copies for some hours, to try them on the disk of Home Assistant. The app

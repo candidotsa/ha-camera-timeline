@@ -63,6 +63,18 @@ The **Auto** button changes to High and Low. Low uses less mobile data:
 Auto is Low when the phone says that it is on mobile data. The iPhone does not say it, so there you
 have to choose. The picture that you are seeing has its size in the corner.
 
+## Moving the camera and talking
+
+While you see a camera live:
+
+- The arrows move it, if yi-hack says that it has a motor. Hold an arrow to go on moving.
+- Hold the microphone, talk, and let go: the camera plays what you said, up to 15 seconds. It is not
+  a phone call: the voice goes when you let go. It works away from home too, because it goes
+  through Home Assistant and not straight to the camera.
+
+Browsers only give the microphone to pages opened with **https**. The speaker has to be on in
+yi-hack. Everybody who sees a camera in the app can move it and talk through it.
+
 ## Copies on a disk
 
 Without copies, nothing is stored in Home Assistant: the videos come from the card when you look at

@@ -19,6 +19,13 @@
     <span id="when"></span><span id="tag"></span>
     <div id="busy" hidden></div>
     <p id="note" role="status"></p>
+    <button id="mic" data-t="mic" hidden><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 003-3V6a3 3 0 00-6 0v5a3 3 0 003 3zM17 11a5 5 0 01-10 0H5a7 7 0 006 6.9V21h2v-3.1A7 7 0 0019 11z"/></svg></button>
+    <div id="pad" hidden>
+      <button data-t="up"><svg viewBox="0 0 24 24"><path d="M12 8l6 7H6z"/></svg></button>
+      <button data-t="left"><svg viewBox="0 0 24 24"><path d="M8 12l7-6v12z"/></svg></button>
+      <button data-t="right"><svg viewBox="0 0 24 24"><path d="M16 12l-7 6V6z"/></svg></button>
+      <button data-t="down"><svg viewBox="0 0 24 24"><path d="M12 16L6 9h12z"/></svg></button>
+    </div>
   </div>
   <div id="controls">
     <button id="prev" data-t="prev"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM19 5v14l-9-7z"/></svg></button>
@@ -40,7 +47,7 @@
     <span id="zoom" role="group"></span>
   </div>
   <canvas id="line" tabindex="0" role="slider"></canvas>
-  <p id="legend"><span><i class="rec"></i><b data-l="recorded"></b></span><span><i class="mov"></i><b data-l="movement"></b></span><span id="diskline"></span></p>
+  <p id="legend"><span><i class="rec"></i><b data-l="recorded"></b></span><span><i class="mov"></i><b data-l="movement"></b></span><span id="copied" hidden><i class="copy"></i><b data-l="copied"></b></span><span id="diskline"></span></p>
 </main>
 </body>
 </html>

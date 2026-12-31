@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -17,7 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import aiohttp
 from aiohttp import web
 
-from cameras import Camera, CameraError, HideEmpty, Hour, clock_error, mp4_length, mp4_tracks, small_video
+from cameras import Camera, CameraError, HideEmpty, Hour, clock_error, mp4_length, mp4_tracks, small_video, sound_kind
 from people import People
 from store import Store
 
@@ -30,6 +31,7 @@ PORT = int(os.environ.get("CT_PORT", "8099"))
 ALLOWED = set(os.environ.get("CT_ALLOW", "172.30.32.2").split(","))
 CACHE_BYTES = 500 << 20
 LOOK_EVERY = int(os.environ.get("CT_LOOK_EVERY", "60"))
+MOST_SOUND = 15  # seconds; without a card, the Yi cameras take 16
 ROOM_EVERY = int(os.environ.get("CT_ROOM_EVERY", "120"))
 PAGE = Path(__file__).parent / "public"
 
@@ -113,6 +115,11 @@ class App:
                 log.warning("%s: %s", cam.name, e)
             cam.error = str(e)
             return 60
+        if time.monotonic() - cam.known_at > 6 * 3600:
+            try:
+                await cam.know()
+            except CameraError:
+                cam.known_at = time.monotonic() - 6 * 3600 + 300  # not now: it is not important
         if cam.error:
             log.info("%s: working again", cam.name)
         cam.error = ""
@@ -436,7 +443,7 @@ class App:
             if not self.may(request, c.key):
                 continue
             first = self.store.one("select min(start), max(start+length) from clips where cam=?", c.key)
-            cams.append({"key": c.key, "name": c.name, "live": bool(c.live), "error": c.error, "small": c.small,
+            cams.append({"key": c.key, "name": c.name, "live": bool(c.live), "error": c.error, "small": c.small, "ptz": c.ptz, "talk": c.talk,
                          "first": first[0], "last": first[1]})
         return web.json_response({"cameras": cams, "why": request["why"], "disk": disk, "zone": str(self.zone), "now": int(time.time())})
 
@@ -542,6 +549,58 @@ class App:
             headers["Content-Disposition"] = f'attachment; filename="{row["cam"]}_{when}.mp4"'
         return web.FileResponse(path, headers=headers)
 
+    async def api_move(self, request: web.Request) -> web.Response:
+        cam, where = self.cam(request), request.query.get("dir")
+        if not cam.ptz or where not in ("up", "down", "left", "right"):
+            raise web.HTTPBadRequest
+        try:
+            await cam.move(where)
+        except CameraError as e:
+            log.warning("%s: could not be moved: %s", cam.name, e)
+            return web.json_response({"error": str(e)})
+        return web.json_response({"error": ""})
+
+    async def api_talk(self, request: web.Request) -> web.Response:
+        """Plays on the camera what somebody has said to the browser."""
+        cam = self.cam(request)
+        said = await request.read()
+        if cam.speaking.locked() or time.monotonic() < cam.quiet_at:
+            return web.json_response({"error": "busy"})
+        async with cam.speaking:
+            try:
+                sound = await self.sound(said, cam.rate)
+                await cam.speak(sound)
+            except CameraError as e:
+                log.warning("%s: could not play the voice: %s", cam.name, e)
+                return web.json_response({"error": str(e)})
+            # most cameras answer when they begin to play
+            length = len(sound) / 2 / cam.rate
+            cam.quiet_at = time.monotonic() + length + 0.5
+        return web.json_response({"error": "", "seconds": round(length, 1)})
+
+    async def sound(self, said: bytes, rate: int) -> bytes:
+        kind = sound_kind(said)
+        if not kind:
+            raise CameraError("sound")
+        with tempfile.NamedTemporaryFile(dir=CACHE, prefix="voice-") as f:
+            f.write(said)
+            f.flush()
+            p = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-f", kind, "-i", f.name, "-t", str(MOST_SOUND),
+                "-vn", "-af", "highpass=f=120,dynaudnorm=f=250:g=5:p=0.9,adelay=200,apad=pad_dur=0.3", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-",
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            try:
+                sound, trouble = await asyncio.wait_for(p.communicate(), 20)
+            except TimeoutError:
+                raise CameraError("sound") from None
+            finally:
+                if p.returncode is None:
+                    p.kill()
+        if p.returncode or len(sound) < rate:
+            log.warning("the voice could not be converted: %s", " / ".join(trouble.decode(errors="replace").splitlines()[:3])[:300])
+            raise CameraError("sound")
+        return sound
+
     async def streams(self, base: str, auth: aiohttp.BasicAuth | None) -> str:
         """The names that go2rtc has. Only the names: the rest has passwords."""
         try:
@@ -619,7 +678,7 @@ def main() -> None:
             await app.know(request)
         return await handler(request)
 
-    site = web.Application(middlewares=[guard, person])
+    site = web.Application(middlewares=[guard, person], client_max_size=4 << 20)
     site.on_startup.append(app.start)
     site.on_cleanup.append(app.stop)
 
@@ -633,6 +692,8 @@ def main() -> None:
         web.get(r"/api/clip/{id:\d{1,15}}.mp4", app.api_clip),
         web.get(r"/api/why/{id:\d{1,15}}", app.api_why),
         web.get("/api/live", app.api_live),
+        web.post("/api/move", app.api_move),
+        web.post("/api/talk", app.api_talk),
         web.static("/static", PAGE),
     ])
     web.run_app(site, port=PORT, print=None)
