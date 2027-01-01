@@ -309,3 +309,129 @@ def test_files_that_home_assistant_reads():
         words = yaml.safe_load((root / "translations" / f"{language}.yaml").read_text())["configuration"]
         assert set(words) == set(conf["schema"])
         assert all(isinstance(w["name"], str) and isinstance(w.get("description", ""), str) for w in words.values())
+
+
+# ---- without Home Assistant --------------------------------------------------
+
+
+def test_configuration_file(tmp_path):
+    import alone
+    import pytest
+
+    conf = alone.read(tmp_path)  # the example, written the first time
+    assert conf["cameras"] == [] and conf["copy_to"] == "copies" and conf["users"][0]["name"] == "admin"
+    file = tmp_path / "config.yaml"
+    file.write_text("users:\n - {name: 7, password: 12345678, cameras: [Garden, 2]}\ncameras:\n - {name: Garden, host: 10.0.0.1, password: 0}\n")
+    conf = alone.read(tmp_path)
+    assert conf["users"][0] == {"name": "7", "password": "12345678", "cameras": "Garden, 2"}
+    assert conf["cameras"][0]["password"] == "0"
+    for bad, said in (
+        ("users: [", "line"), ("- a", "list of options"), ("cameras: x", "dash"), ("cameras: [{name: a}]", "host is missing"),
+        ("users: [{name: a}]", "password is missing"), ("max_gb: lots", "max_gb"), ("max_gb: -1", "max_gb"),
+        ("cameras: [{name: a, host: b, copy: maybe}]", "copy is"), ("home_assistant: x", "url"),
+        ("users: [{name: a, password: 'secret\n x: @", "line"),
+    ):
+        file.write_text(bad)
+        with pytest.raises(alone.ConfigError) as e:
+            alone.read(tmp_path)
+        assert said in str(e.value) and "secret" not in str(e.value)
+    file.write_text("")
+    assert alone.read(tmp_path)["cameras"] == []
+
+
+def test_login(tmp_path):
+    import alone
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    store = Store(str(tmp_path / "t.db"))
+    cams = {"garden": "Garden", "garage": "Garage"}
+    users = [{"name": "Boss", "password": "long enough"}, {"name": "Mary", "password": "another one", "cameras": "garden, Attic"},
+             {"name": "Short", "password": "1234567"}, {"name": "Lazy", "password": "choose a password"}]
+
+    async def run():
+        async def api(request):
+            return web.json_response([request["admin"], sorted(request["cams"]) if request["cams"] is not None else None, request["name"]])
+
+        async def site(users):
+            door = alone.Login(users, store, cams)
+            app = web.Application(middlewares=[door.door])
+            app.add_routes([web.get("/", api), web.get("/api/state", api), web.get("/login", door.page), web.post("/login", door.enter), web.post("/leave", door.leave)])
+            return door, TestServer(app)
+
+        door, server = await site(users)
+        async with TestClient(server) as c:
+            assert (await c.get("/api/state")).status == 401
+            assert (await c.get("/", allow_redirects=False)).headers["Location"] == "login"
+            # a header is not a login
+            assert (await c.get("/api/state", headers={"X-Remote-User-Id": "a", "Cookie": "camera_timeline=" + "a" * 43})).status == 401
+            for name, password in (("boss", "wrong one"), ("Short", "1234567"), ("Lazy", "choose a password"), ("nobody", "")):
+                assert (await c.post("/login", data={"name": name, "password": password})).status == 403
+            r = await c.post("/login", data={"name": "boss", "password": "long enough"})
+            assert r.status == 429 and (await r.json())["seconds"] <= 2  # too many
+            door.failed.clear()
+            r = await c.post("/login", data={"name": " BOSS", "password": "long enough"})
+            assert r.status == 200
+            cookie = r.headers["Set-Cookie"]
+            assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Secure" not in cookie
+            assert await (await c.get("/api/state")).json() == [True, None, "Boss"]
+            assert (await c.get("/api/state", headers={"Sec-Fetch-Site": "cross-site"})).status == 403
+            token = r.cookies["camera_timeline"].value
+            assert token not in str([tuple(x) for x in store.all("select * from sessions")])
+            assert "Secure" in (await c.post("/login", data={"name": "mary", "password": "another one"}, headers={"X-Forwarded-Proto": "https"})).headers["Set-Cookie"]
+        old = {"Cookie": f"camera_timeline={token}"}
+        # the app starts again: the session goes on, until the password is another one
+        _, server = await site(users)
+        async with TestClient(server) as c:
+            assert (await c.get("/api/state", headers=old)).status == 200
+        _, server = await site([{"name": "Boss", "password": "quite another"}])
+        async with TestClient(server) as c:
+            assert (await c.get("/api/state", headers=old)).status == 401
+        _, server = await site(users)
+        async with TestClient(server) as c:
+            await c.post("/leave", headers=old)
+            assert (await c.get("/api/state", headers=old)).status == 401
+            await c.post("/login", data={"name": "mary", "password": "another one"})
+            assert await (await c.get("/api/state")).json() == [False, ["garden"], "Mary"]
+
+    asyncio.run(run())
+
+
+def test_camera_says_where_its_picture_is():
+    cam = Camera({"name": "Porch", "host": "10.0.0.5", "username": "ro ot", "password": "a/b@c"}, None, ZONE)
+    said = {}
+
+    async def fake(path, **_more):
+        return said
+
+    cam._ask = fake
+
+    def find(**more):
+        said.clear()
+        said.update(more)
+        asyncio.run(cam.links())
+        return cam.live, cam.live_small
+
+    login = "rtsp://ro%20ot:a%2Fb%40c@10.0.0.5"
+    assert find(high_res_stream="rtsp:///ch0_0.h264") == (login + "/ch0_0.h264", "")
+    assert find(high_res_stream="rtsp://10.9.9.9:8554/unicast") == (login + ":8554/unicast", "")
+    assert find(low_res_stream="rtsp://10.0.0.5/ch0_1.h264") == (login + "/ch0_1.h264", "")
+    assert find(high_res_stream="exec:rm -rf /") == ("", "")
+
+
+def test_most_space_for_the_copies(tmp_path):
+    from server import App
+
+    app = App.__new__(App)
+    app.store, app.system_disk = Store(str(tmp_path / "t.db")), False
+    app.conf = {"copy_to": "x", "keep_free_percent": 0, "max_gb": 2}
+    App.copy_to, before = property(lambda _: tmp_path), App.copy_to
+    try:
+        app.store.adopt("porch", 1000, 60, "a.mp4", 1_500_000_000, False)
+        free = app.is_full()
+        app.store.adopt("porch", 2000, 60, "b.mp4", 600_000_000, False)
+        assert app.is_full()
+        del app.conf["max_gb"]
+        assert app.is_full() == free
+    finally:
+        App.copy_to = before

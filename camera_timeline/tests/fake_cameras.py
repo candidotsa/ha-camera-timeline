@@ -159,6 +159,10 @@ async def main() -> None:
         cam, kind, _ = CAMS[request.host.split(":")[0]]
         return web.json_response({"name": "yi-hack", "model_suffix": "xiaomi_dafang" if kind == "dafang" else "y25ga", "ptz": "yes" if kind != "yi" else "no"})
 
+    async def links(_request: web.Request) -> web.Response:
+        # with the address missing, as some do while they start
+        return web.json_response({"high_res_stream": f"rtsp://:{os.environ.get('FAKE_RTSP', '8554')}/ch0_0.h264", "high_res_snapshot": "http:///x"})
+
     async def ptz(request: web.Request) -> web.Response:
         await asyncio.sleep(float(request.query["time"]))
         with (said / "moves.txt").open("a") as f:
@@ -172,7 +176,7 @@ async def main() -> None:
         (said / f"{cam}.pcm").write_bytes(await request.read())
         return web.json_response({"error": "false", "description": ""})
 
-    app.add_routes([web.get("/cgi-bin/status.json", status), web.get("/cgi-bin/ptz.sh", ptz), web.post("/cgi-bin/speaker.sh", speaker),
+    app.add_routes([web.get("/cgi-bin/status.json", status), web.get("/cgi-bin/links.sh", links), web.get("/cgi-bin/ptz.sh", ptz), web.post("/cgi-bin/speaker.sh", speaker),
                     web.get("/cgi-bin/eventsdir.sh", dirs), web.get("/cgi-bin/eventsfile.sh", files),
                     web.get("/record/{path:.+}", video), web.get("/alarm_record/{path:.+}", video)])
     runner = web.AppRunner(app)

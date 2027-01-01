@@ -35,6 +35,11 @@ do tempo para qualquer momento do dia e a gravação começa a dar a partir daí
 Com o Home Assistant em português, as opções aparecem com nomes e descrições em português no
 separador Configuração. A [documentação completa](camera_timeline/DOCS.md) está em inglês.
 
+## Sem Home Assistant
+
+Também corre num contentor Docker com login próprio, por exemplo num NAS Synology:
+[passo a passo num Synology](docker/SYNOLOGY.pt.md), ou [noutro computador com Docker](docker/README.pt.md).
+
 ## Experimentar sem câmaras
 
 `camera_timeline/tests/fake_cameras.py` simula seis câmaras (precisa do ffmpeg). Respondem em

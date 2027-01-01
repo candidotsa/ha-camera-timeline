@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- A version without Home Assistant, in a Docker container with its own sign-in, such as on a
+  Synology NAS: see the `docker` folder. Nothing changes in Home Assistant
+
 ## 0.3.3
 
 - "Nothing recorded at this time" near the present: the last minute or two is not in the list yet,

@@ -19,7 +19,12 @@ const WORDS = {
 		system: 'A pasta das cópias está no disco do próprio Home Assistant, por isso nada é copiado.', app: 'A app não responde. A tentar de novo…' },
 };
 const lang = (navigator.languages || [navigator.language]).some(l => /^pt/i.test(l)) ? 'pt' : 'en';
-const T = k => WORDS[lang][k] || k;
+// without Home Assistant, some of them are others
+const ALONE = {
+	en: { nocams: 'No cameras yet. Add them in config.yaml.', https: 'The microphone only works when this page is opened over https.', no: 'There are no cameras for you here. They are chosen in config.yaml.', leave: 'Sign out', nolive: "No live view: go2rtc isn't responding, or the camera's RTSP is off.", password: 'The camera rejected the username or password. Check config.yaml.' },
+	pt: { nocams: 'Ainda não há câmaras. Junta-as no config.yaml.', https: 'O microfone só funciona quando abres esta página por https.', no: 'Não tens câmaras aqui. Escolhem-se no config.yaml.', leave: 'Sair', nolive: 'Sem imagem em direto: o go2rtc não responde ou a câmara tem o RTSP desligado.', password: 'A câmara recusou o utilizador ou a palavra-passe. Verifica o config.yaml.' },
+};
+const T = k => (S.name && ALONE[lang][k]) || WORDS[lang][k] || k;
 const $ = id => document.getElementById(id);
 const ZOOMS = [[86400, '24 h'], [21600, '6 h'], [3600, '1 h'], [600, '10 min']];
 const SPEEDS = [1, 2, 4, 8];
@@ -37,6 +42,7 @@ const shift = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate
 
 async function api(path) {
 	const r = await fetch('api/' + path);
+	if (r.status === 401) location.replace('login');
 	if (!r.ok) throw new Error(r.status);
 	return r.json();
 }
@@ -85,7 +91,8 @@ async function refresh() {
 		const s = await api('state');
 		offset = s.now - Date.now() / 1000; S.zone = s.zone;
 		const known = S.cams.map(c => c.key).join();
-		S.cams = s.cameras; S.why = s.why;
+		S.cams = s.cameras; S.why = s.why; S.name = s.name;
+		$('leave').hidden = !s.name; if (s.name) $('leave').textContent = `${T('leave')} (${s.name})`;
 		if (S.cam) S.cam = S.cams.find(c => c.key === S.cam.key) || S.cam;
 		if (known !== S.cams.map(c => c.key).join()) buttons();
 		icons();
@@ -449,6 +456,7 @@ $('quality').onclick = () => { S.quality = { auto: 'high', high: 'low', low: 'au
 $('sound').onclick = () => { S.muted = !S.muted; front.muted = S.muted; $('l').muted = S.muted || !!talking; icons(); };
 $('live').onclick = () => { if (S.live) { stopLive(); if (S.clips.length) seek(S.clips.at(-1).start); } else goLive(); };
 $('full').onclick = () => { const s = $('screen'); if (document.fullscreenElement) document.exitFullscreen(); else if (s.requestFullscreen) s.requestFullscreen(); else (S.live ? $('l') : front).webkitEnterFullscreen?.(); };
+$('leave').onclick = async () => { await fetch('leave', { method: 'POST' }).catch(() => {}); location.replace('login'); };
 $('pday').onclick = () => openDay(shift(S.day, -1), S.at - 86400);
 $('nday').onclick = () => { if (S.day < dayOf(now())) openDay(shift(S.day, 1), Math.min(S.at + 86400, now())); };
 $('date').onchange = e => { if (e.target.value) openDay(e.target.value); };

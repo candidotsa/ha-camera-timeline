@@ -1,0 +1,24 @@
+# Camera Timeline without Home Assistant — made by AI (Claude)
+# Change the time zone and the folder of the copies, and nothing else is needed here.
+services:
+  camera-timeline:
+    image: ghcr.io/candidotsa/camera-timeline:latest
+    container_name: camera-timeline
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    environment:
+      TZ: Europe/Lisbon
+    volumes:
+      # config.yaml and the list of the videos
+      - ./data:/data
+      # where the copies go: change only the part before the colon
+      - /volume1/cameras:/media/copies
+    depends_on:
+      - go2rtc
+
+  # the live picture; only the app reaches it, so it has no ports
+  go2rtc:
+    image: alexxit/go2rtc:1.11.0
+    container_name: camera-timeline-go2rtc
+    restart: unless-stopped

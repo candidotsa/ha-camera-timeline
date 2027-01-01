@@ -9,6 +9,8 @@ import logging
 import os
 import re
 import shutil
+import signal
+import sys
 import tempfile
 import time
 from datetime import date, datetime, timedelta
@@ -35,13 +37,21 @@ READY = 8  # seconds from the end of a video until the camera has it in its list
 MOST_SOUND = 15  # seconds; without a card, the Yi cameras take 16
 ROOM_EVERY = int(os.environ.get("CT_ROOM_EVERY", "120"))
 PAGE = Path(__file__).parent / "public"
+# without Home Assistant, as in a container of its own
+ALONE = os.environ.get("CT_ALONE") == "1"
+if ALONE:
+    import alone
 
 log = logging.getLogger("timeline")
 
 
 class App:
     def __init__(self) -> None:
-        self.conf = json.loads((DATA / "options.json").read_text())
+        self.token, self.core = os.environ.get("SUPERVISOR_TOKEN"), CORE
+        if ALONE:
+            self.conf = self.read_alone()
+        else:
+            self.conf = json.loads((DATA / "options.json").read_text())
         try:
             self.zone = ZoneInfo(os.environ.get("TZ") or "UTC")
         except (ZoneInfoNotFoundError, ValueError):
@@ -54,9 +64,22 @@ class App:
         self.disk_error = ""
         self.system_disk = False
         self.tasks: list[asyncio.Task] = []
+        self.door: list = []  # who decides who comes in, without Home Assistant
         CACHE.mkdir(parents=True, exist_ok=True)
         for f in CACHE.iterdir():
             f.unlink()
+
+    def read_alone(self) -> dict:
+        try:
+            conf = alone.read(DATA)
+        except alone.ConfigError as e:
+            log.error("%s has a problem: %s", alone.FILE, e)
+            conf = {}
+        home = conf.get("home_assistant") or {}
+        self.token, self.core = home.get("token"), str(home.get("url") or "").rstrip("/") + "/api"
+        conf.setdefault("go2rtc_url", os.environ.get("CT_GO2RTC", ""))
+        conf["allow_system_disk"] = True  # everything may be on the same disk of a NAS
+        return conf
 
     async def start(self, _app: web.Application) -> None:
         self.session = aiohttp.ClientSession()
@@ -66,11 +89,17 @@ class App:
                 log.warning("two cameras are called %s: only the first one is used", cam.name)
                 continue
             cam.shift = self.store.shift(cam.key)
+            # the camera says where its live picture is
+            cam.find_live = ALONE and not cam.live and bool(self.conf.get("go2rtc_url"))
             self.cams[cam.key] = cam
             self.tasks.append(asyncio.create_task(self.for_ever(self.look, cam)))
             if self.copy_to:
                 self.tasks.append(asyncio.create_task(self.for_ever(self.copy, cam)))
-        self.people = People(self.conf.get("users"), self.session, {k: c.name for k, c in self.cams.items()})
+        names = {k: c.name for k, c in self.cams.items()}
+        if ALONE:
+            self.door.append(alone.Login(self.conf.get("users") or [], self.store, names))
+        else:
+            self.people = People(self.conf.get("users"), self.session, names)
         if self.copy_to:
             self.check_disk()
             self.tasks.append(asyncio.create_task(self.for_ever(self.adopt)))
@@ -276,6 +305,9 @@ class App:
         return int(time.time() - min(limits)) if limits else 0
 
     def is_full(self) -> bool:
+        if most := self.conf.get("max_gb"):
+            if self.store.one("select coalesce(sum(size),0) from clips where path is not null")[0] > most * 1e9:
+                return True
         space = shutil.disk_usage(self.copy_to)
         keep = space.total * (self.conf.get("keep_free_percent") or 10) / 100
         # Home Assistant itself stops working on a full disk
@@ -385,8 +417,7 @@ class App:
     # ---- movement, from Home Assistant ----------------------------------------
 
     async def movement(self, cam: Camera, start: int, end: int) -> list[list[int]]:
-        token = os.environ.get("SUPERVISOR_TOKEN")
-        if not cam.motion_entity or not token:
+        if not cam.motion_entity or not self.token:
             return []
         key = (cam.key, start)
         known = self.history.get(key)
@@ -395,14 +426,14 @@ class App:
         found: list[list[int]] = []
         try:
             async with self.session.get(
-                f"{CORE}/history/period/{datetime.fromtimestamp(start, self.zone).isoformat()}",
+                f"{self.core}/history/period/{datetime.fromtimestamp(start, self.zone).isoformat()}",
                 params={
                     "filter_entity_id": cam.motion_entity,
                     "end_time": datetime.fromtimestamp(end, self.zone).isoformat(),
                     "minimal_response": "1",
                     "no_attributes": "1",
                 },
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"Authorization": f"Bearer {self.token}"},
                 timeout=aiohttp.ClientTimeout(total=15),
             ) as r:
                 r.raise_for_status()
@@ -445,6 +476,8 @@ class App:
 
     async def know(self, request: web.Request) -> None:
         """Who asks, and which cameras they may see."""
+        if ALONE:
+            return  # the door has already seen who it is
         if "*" in ALLOWED and "X-Remote-User-Id" not in request.headers:  # only for the tests
             request["admin"], request["cams"], request["why"] = True, None, ""
         else:
@@ -465,7 +498,7 @@ class App:
             first = self.store.one("select min(start), max(start+length) from clips where cam=?", c.key)
             cams.append({"key": c.key, "name": c.name, "live": bool(c.live), "error": c.error, "small": c.small, "ptz": c.ptz, "talk": c.talk,
                          "first": first[0], "last": first[1]})
-        return web.json_response({"cameras": cams, "why": request["why"], "disk": disk, "zone": str(self.zone), "now": int(time.time())})
+        return web.json_response({"cameras": cams, "why": request["why"], **({"name": request["name"]} if ALONE else {}), "disk": disk, "zone": str(self.zone), "now": int(time.time())})
 
     async def api_day(self, request: web.Request) -> web.Response:
         cam = self.cam(request)
@@ -643,8 +676,10 @@ class App:
         page = web.WebSocketResponse(heartbeat=30)
         await page.prepare(request)
         try:
+            # an address instead of a name: go2rtc opens it under the name of the camera
+            source = {"src": stream, "name": f"camera_timeline_{cam.key}{'_small' if field != 'live' else ''}"} if stream.startswith("rtsp://") else {"src": stream}
             async with self.session.ws_connect(
-                base + "/api/ws", params={"src": stream}, auth=auth, max_msg_size=0, timeout=aiohttp.ClientWSTimeout(ws_close=3)
+                base + "/api/ws", params=source, auth=auth, max_msg_size=0, timeout=aiohttp.ClientWSTimeout(ws_close=3)
             ) as rtc:
                 async def pass_on(a, b) -> None:
                     async for m in a:
@@ -676,7 +711,7 @@ class App:
 
 @web.middleware
 async def guard(request: web.Request, handler):
-    if "*" not in ALLOWED and request.remote not in ALLOWED:
+    if not ALONE and "*" not in ALLOWED and request.remote not in ALLOWED:
         raise web.HTTPForbidden
     response = await handler(request)
     if not response.prepared:
@@ -698,7 +733,14 @@ def main() -> None:
             await app.know(request)
         return await handler(request)
 
-    site = web.Application(middlewares=[guard, person], client_max_size=4 << 20)
+    between = [guard, person]
+    if ALONE:
+        @web.middleware
+        async def door(request: web.Request, handler):
+            return await app.door[0].door(request, handler)
+
+        between = [guard, door]
+    site = web.Application(middlewares=between, client_max_size=4 << 20)
     site.on_startup.append(app.start)
     site.on_cleanup.append(app.stop)
 
@@ -716,7 +758,27 @@ def main() -> None:
         web.post("/api/talk", app.api_talk),
         web.static("/static", PAGE),
     ])
-    web.run_app(site, port=PORT, print=None)
+    if not ALONE:
+        web.run_app(site, port=PORT, print=None)
+        return
+    site.add_routes([
+        web.get("/login", lambda r: app.door[0].page(r)),
+        web.post("/login", lambda r: app.door[0].enter(r)),
+        web.post("/leave", lambda r: app.door[0].leave(r)),
+    ])
+    changed = []
+
+    def again() -> None:
+        changed.append(True)
+        signal.raise_signal(signal.SIGTERM)
+
+    async def look(_app: web.Application) -> None:
+        app.tasks.append(asyncio.create_task(alone.watch(DATA, again)))
+
+    site.on_startup.append(look)
+    web.run_app(site, port=PORT, print=None, shutdown_timeout=3)
+    if changed:
+        os.execv(sys.executable, [sys.executable, "-m", "server"])
 
 
 if __name__ == "__main__":

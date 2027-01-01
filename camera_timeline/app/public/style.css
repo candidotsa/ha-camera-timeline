@@ -47,3 +47,11 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #screen:fullscreen { border-radius: 0; aspect-ratio: auto; }
 @media (max-width: 520px) { #zoom { margin-left: 0; } #live { flex-grow: 1; } #controls { justify-content: stretch; } #controls > * { flex: 1 0 auto; padding: 0 6px; } }
+/* only without Home Assistant */
+#login { max-width: 340px; margin: 12vh auto 0; padding: 24px; display: grid; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+#login h1 { margin: 0; font-size: 20px; }
+#login label { display: grid; gap: 4px; color: var(--soft); }
+#login input { background: var(--bg); color: var(--text); cursor: text; width: 100%; font-size: 16px; }
+#login p { margin: 0; color: var(--mov); }
+#login p:empty { display: none; }
+#leave { margin-left: auto; border: 0; background: none; color: var(--soft); min-height: 0; padding: 0; font-size: 13px; text-decoration: underline; }

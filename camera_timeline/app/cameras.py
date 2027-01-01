@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -65,6 +66,7 @@ class Camera:
         self.key = slug(self.name)
         self.live = conf.get("live") or ""
         self.live_small = conf.get("live_small") or ""
+        self.find_live = False
         # whether its videos have a small picture too; None is not known yet
         self.small: bool | None = None
         self.small_at = 0.0
@@ -136,7 +138,22 @@ class Camera:
         self.talk = True
         # the Dafang plays 8000 samples per second, and the Yi cameras 16000
         self.rate = 8000 if "dafang" in str(said.get("model_suffix")).lower() else 16000
+        if self.find_live:
+            await self.links()
         self.known_at = time.monotonic()
+
+    async def links(self) -> None:
+        """Where the camera says that its live picture is."""
+        said = await self._ask("/cgi-bin/links.sh", wait=30)
+        host, login = self.base.removeprefix("http://").rsplit(":", 1)[0], ""
+        if self.auth:
+            login = f"{quote(self.auth.login, safe='')}:{quote(self.auth.password, safe='')}@"
+        for name, field in (("live", "high_res_stream"), ("live_small", "low_res_stream")):
+            # the address in it may be missing, or another one
+            m = re.fullmatch(r"rtsp://[^/:]*(:\d{1,5})?(/[\w./-]+)", str(said.get(field, "")))
+            setattr(self, name, f"rtsp://{login}{host}{m[1] or ''}{m[2]}" if m else "")
+        if not self.live:
+            self.live, self.live_small = self.live_small, ""  # it only gives the small one
 
     async def move(self, where: str) -> None:
         said = await self._ask(f"/cgi-bin/ptz.sh?dir={where}&time=0.3")

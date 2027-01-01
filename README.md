@@ -32,6 +32,11 @@ the timeline to any moment of the day, and the recording plays from there.
 3. Fill in the [configuration](camera_timeline/DOCS.md#configuration), start the app and turn on
    **Show in sidebar**.
 
+## Without Home Assistant
+
+It also runs in a Docker container with its own sign-in, such as on a Synology NAS:
+[step by step on a Synology](docker/SYNOLOGY.md), or [any other computer with Docker](docker/README.md).
+
 ## Trying it without cameras
 
 `camera_timeline/tests/fake_cameras.py` simulates six cameras (it needs ffmpeg). They answer on

@@ -1,0 +1,37 @@
+# Camera Timeline — made by AI (Claude)
+# Save this file when it is ready: the app starts again by itself.
+# If something is wrong, the log of the container says what.
+
+# Who can come in, with at least 8 characters in the password.
+# Without "cameras", a person sees all of them.
+users:
+  - name: admin
+    password: "choose a password"
+#  - name: Mary
+#    password: "another password"
+#    cameras: Garden, Garage
+
+# Your cameras, with the user name and the password of their web page.
+cameras: []
+#  - name: Front door
+#    host: 192.168.1.50
+#    username: root
+#    password: "the password of the camera"
+#  - name: Garden
+#    host: 192.168.1.51
+#    username: root
+#    password: "the password of the camera"
+
+# Copies of the videos, in the folder that docker-compose.yaml calls /media/copies.
+# Write "" to keep them only on the SD cards.
+copy_to: copies
+# The oldest ones are deleted when they have more than this, and when the disk
+# has less than keep_free_percent free. At 2000 kbps, a camera needs 22 GB a day.
+max_gb: 200
+keep_free_percent: 10
+
+# Only to mark the motion of the Yi cameras, if you have Home Assistant.
+# Each camera then needs its sensor, such as  motion_entity: binary_sensor.door_motion
+#home_assistant:
+#  url: http://192.168.1.10:8123
+#  token: "a long-lived access token"
