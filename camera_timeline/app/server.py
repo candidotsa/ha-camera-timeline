@@ -31,6 +31,7 @@ PORT = int(os.environ.get("CT_PORT", "8099"))
 ALLOWED = set(os.environ.get("CT_ALLOW", "172.30.32.2").split(","))
 CACHE_BYTES = 500 << 20
 LOOK_EVERY = int(os.environ.get("CT_LOOK_EVERY", "60"))
+READY = 8  # seconds from the end of a video until the camera has it in its list
 MOST_SOUND = 15  # seconds; without a card, the Yi cameras take 16
 ROOM_EVERY = int(os.environ.get("CT_ROOM_EVERY", "120"))
 PAGE = Path(__file__).parent / "public"
@@ -125,7 +126,16 @@ class App:
         if cam.error:
             log.info("%s: working again", cam.name)
         cam.error = ""
-        return LOOK_EVERY
+        return self.next_look(cam)
+
+    def next_look(self, cam: Camera) -> float:
+        """Just after the next video is ready: it is seen sooner, and the camera is not
+        asked more often. A camera that is not recording is asked once a minute."""
+        end = self.store.one("select max(start+length) from clips where cam=? and on_card=1", cam.key)[0] or 0
+        behind = time.time() - end
+        if not 0 <= behind < 180:
+            return LOOK_EVERY
+        return min(LOOK_EVERY, max(15, 60 + READY - behind))
 
     def check_clock(self, cam: Camera) -> bool:
         end = self.store.one("select max(start+length) from clips where cam=? and on_card=1", cam.key)[0] or 0

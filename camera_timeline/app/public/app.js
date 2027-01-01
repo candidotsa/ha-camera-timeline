@@ -44,6 +44,9 @@ async function api(path) {
 // ---- the list of the day -----------------------------------------------------
 
 const find = t => S.clips.findIndex(c => t >= c.start && t < c.start + c.length);
+// today, or the day that has just ended
+const current = () => S.day === dayOf(now()) || S.day === dayOf(now() - 300);
+const fresh = t => { const c = S.clips.at(-1); return !!c && current() && t >= c.start + c.length && now() - c.start - c.length < 240; };
 const following = t => S.clips.findIndex(c => c.start + c.length > t);
 
 function take(d) {
@@ -89,9 +92,12 @@ async function refresh() {
 		[...$('cams').children].forEach((b, i) => { b.classList.toggle('bad', !!S.cams[i].error); b.title = S.cams[i].error ? T(WORDS.en[S.cams[i].error] ? S.cams[i].error : 'failed') : ''; });
 		const g = n => (n / 1e9).toLocaleString(lang, { maximumFractionDigits: n < 1e10 ? 1 : 0 }) + ' GB';
 		$('diskline').textContent = !s.disk ? '' : s.disk.error ? T(s.disk.error) : `${T('disk')}: ${g(s.disk.videos)} (${g(s.disk.free)} ${T('free')})`;
-		if (S.cam && S.day === dayOf(now()) && !S.live) {
+		if (S.cam && current() && !S.live) {
 			const ask = S.ask, empty = !S.clips.length, d = await api(`day?cam=${S.cam.key}&date=${S.day}`);
-			if (ask === S.ask) { take(d); if (empty && S.clips.length) { say(''); seek(S.clips.at(-1).start); } draw(); }
+			if (ask === S.ask) { take(d); if (empty && S.clips.length) { say(''); seek(S.clips.at(-1).start); }
+				// what was missing has arrived
+				else if (!S.clip && !drag && find(S.at) >= 0) seek(S.at);
+				draw(); }
 		}
 		return true;
 	} catch { return false; }
@@ -127,6 +133,9 @@ function seek(t, exact = true) {
 	t = Math.max(S.start, Math.min(t, S.end - 1));
 	let i = find(t);
 	if (i < 0 && !exact) { i = following(t); if (i >= 0) t = S.clips[i].start; }
+	// the last minute or two is not in the list yet, and each camera has its own
+	// delay: the newest video is better than nothing
+	if (i < 0 && fresh(t)) { i = S.clips.length - 1; t = S.clips[i].start; }
 	S.at = t;
 	if (i < 0) { hold(); S.clip = null; busy(false); say(T(S.clips.length ? 'gap' : 'nothing')); draw(); return; }
 	const c = S.clips[i];
@@ -422,7 +431,11 @@ function buttons() {
 		return b;
 	}));
 }
-const step = n => { const t = S.live ? now() : S.at; seek(t + n, false); };
+const step = n => {
+	const t = S.live ? now() : S.at;
+	// from the newest video there is only live to go to
+	if (n > 0 && S.clip && S.clip === S.clips.at(-1) && fresh(t + n)) onward(); else seek(t + n, false);
+};
 function jump(dir) {
 	const t = S.live ? now() : S.at;
 	const m = dir > 0 ? S.moves.find(m => m[0] > t + 1) : S.moves.findLast(m => m[0] < t - 3);
@@ -460,6 +473,11 @@ $('zoom').append(...ZOOMS.map(([z, n]) => { const b = document.createElement('bu
 	net?.addEventListener?.('change', quality);
 	if (!S.cams.length) { say(T(S.why || 'nocams')); return; }
 	await choose(S.cams.find(c => c.key === remember('cam')) || S.cams[0]);
-	setInterval(refresh, 30000);
+	// more often while the newest videos are on the screen
+	let asked = Date.now(), asking = false;
+	setInterval(async () => {
+		if (asking || Date.now() - asked < (!S.live && now() - S.at < 300 ? 10000 : 30000)) return;
+		asking = true; await refresh(); asking = false; asked = Date.now();
+	}, 2000);
 	setInterval(() => { if (S.live && !drag) draw(); }, 1000);
 })();

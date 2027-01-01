@@ -227,6 +227,27 @@ def test_slower_copies():
     assert cam.pace == SLOW < PACE
 
 
+def test_looks_when_the_next_video_is_ready(tmp_path):
+    import time
+
+    from server import LOOK_EVERY, App
+
+    app = App.__new__(App)
+    app.store = Store(str(tmp_path / "t.db"))
+    cam = camera({})
+
+    def pause(behind: int) -> float:
+        app.store.run("delete from clips")
+        app.store.set_hour(cam.key, "x", [Clip("x", "a.mp4", int(time.time()) - behind - 60, 60, False, "")], False)
+        return app.next_look(cam)
+
+    assert 55 <= pause(10) <= 60  # seen at once: the next one in a minute
+    assert 15 <= pause(50) <= 19
+    assert pause(100) == 15  # a little late: soon again
+    assert pause(4000) == LOOK_EVERY  # not recording
+    assert pause(-3000) == LOOK_EVERY  # the clock of the camera is another one
+
+
 def test_copy_stops_for_whoever_watches(tmp_path):
     import time
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+- "Nothing recorded at this time" near the present: the last minute or two is not in the list yet,
+  and each camera has its own delay. The newest video is shown instead, also when changing camera
+- A message about a missing video goes away by itself when the video arrives
+- New videos appear sooner: each camera is asked just after its next video is ready
+
 ## 0.3.2
 
 - Clearer English in the page, the option descriptions and the documentation, and a few fixes to
