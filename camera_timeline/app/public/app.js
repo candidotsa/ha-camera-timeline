@@ -7,7 +7,7 @@ const WORDS = {
 		gone: 'The camera has already deleted this video.', unreachable: 'The camera is not responding.', password: 'The camera rejected the username or password. Check the app configuration.',
 		answer: "The camera sent a response this app doesn't understand.", failed: "Couldn't get the video from the camera.", codec: "This browser can't play this video. If the camera records in H.265, switch it to H.264.",
 		nocams: 'No cameras yet. Add them in the app configuration in Home Assistant.', noname: 'No live view: go2rtc has no stream called "{live}". In the app configuration, set "{field}" to one of these: {names}', card: 'card', copy: 'copy', copied: 'Copied', up: 'Up', down: 'Down', left: 'Left', right: 'Right', move: "The camera didn't move.", mic: 'Hold to talk', talk: 'Talk now, then let go.', hold: 'Keep holding the button while you talk.', sending: 'Sending…', sent: 'The camera is playing it.', busy: 'The camera is still playing. Try again in a moment.', speaker: "The camera didn't play it. Check that its speaker is on in yi-hack.", voice: "Your recording couldn't be used.", nomic: "The browser didn't allow access to the microphone.", https: 'The microphone only works when Home Assistant is opened over https.', quality: 'Quality', high: 'High', low: 'Low', qauto: 'Low on mobile data, high on Wi-Fi', no: 'There are no cameras for you here. An administrator can add you to the users in the app configuration.', unknown: "Home Assistant didn't say who you are, so no cameras are shown. An administrator can see why in the app log.", nologin: 'No live view: go2rtc asks for a username and password. Fill in "go2rtc username" and "go2rtc password" in the app configuration.', nolive: "No live view: go2rtc isn't responding, or doesn't know this camera.",
-		damaged: 'This video is damaged.', nomove: 'No more motion on this day.', disk: 'Disk', free: 'free', missing: "The disk for the copies isn't connected. The videos are still on the cards.",
+		damaged: 'This video is damaged.', nomove: 'No more motion found.', disk: 'Disk', free: 'free', missing: "The disk for the copies isn't connected. The videos are still on the cards.",
 		system: "The copy folder is on Home Assistant's own disk, so nothing is copied.", app: 'The app is not responding. Retrying…' },
 	pt: { prev: 'Movimento anterior', back: 'Recuar 10 segundos', play: 'Reproduzir', pause: 'Pausar', fwd: 'Avançar 10 segundos', next: 'Movimento seguinte', speed: 'Velocidade',
 		sound: 'Som', save: 'Guardar este vídeo', full: 'Ecrã inteiro', live: 'Direto', pday: 'Dia anterior', nday: 'Dia seguinte', day: 'Dia', recorded: 'Gravado',
@@ -15,7 +15,7 @@ const WORDS = {
 		gone: 'A câmara já apagou este vídeo.', unreachable: 'A câmara não responde.', password: 'A câmara recusou o utilizador ou a palavra-passe. Verifica a configuração da app.',
 		answer: 'A câmara deu uma resposta que esta app não entende.', failed: 'Não foi possível trazer o vídeo da câmara.', codec: 'Este browser não consegue abrir este vídeo. Se a câmara gravar em H.265, muda-a para H.264.',
 		nocams: 'Ainda não há câmaras. Junta-as na configuração da app, no Home Assistant.', noname: 'Sem imagem em direto: o go2rtc não tem "{live}". Na configuração da app, põe em "{field}" um destes nomes: {names}', card: 'cartão', copy: 'cópia', copied: 'Copiado', up: 'Cima', down: 'Baixo', left: 'Esquerda', right: 'Direita', move: 'A câmara não se mexeu.', mic: 'Carrega sem largar para falar', talk: 'Fala agora e larga no fim.', hold: 'Carrega sem largar enquanto falas.', sending: 'A enviar…', sent: 'A câmara está a reproduzir.', busy: 'A câmara ainda está a reproduzir. Tenta daqui a pouco.', speaker: 'A câmara não reproduziu. Vê no yi-hack se o altifalante está ligado.', voice: 'Não foi possível usar a gravação da tua voz.', nomic: 'O browser não deu acesso ao microfone.', https: 'O microfone só funciona quando abres o Home Assistant por https.', quality: 'Qualidade', high: 'Alta', low: 'Baixa', qauto: 'Baixa em dados móveis, alta em Wi-Fi', no: 'Não tens câmaras aqui. Um administrador pode juntar o teu nome aos utilizadores, na configuração da app.', unknown: 'O Home Assistant não disse quem és, por isso não aparecem câmaras. Um administrador pode ver a razão no registo da app.', nologin: 'Sem imagem em direto: o go2rtc pede utilizador e palavra-passe. Preenche "Utilizador do go2rtc" e "Palavra-passe do go2rtc" na configuração da app.', nolive: 'Sem imagem em direto: o go2rtc não responde ou não conhece esta câmara.',
-		damaged: 'Este vídeo está estragado.', nomove: 'Não há mais movimento neste dia.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
+		damaged: 'Este vídeo está estragado.', nomove: 'Não encontrei mais movimento.', disk: 'Disco', free: 'livres', missing: 'O disco das cópias não está ligado. Os vídeos continuam nos cartões.',
 		system: 'A pasta das cópias está no disco do próprio Home Assistant, por isso nada é copiado.', app: 'A app não responde. A tentar de novo…' },
 };
 const lang = (navigator.languages || [navigator.language]).some(l => /^pt/i.test(l)) ? 'pt' : 'en';
@@ -50,40 +50,73 @@ async function api(path) {
 // ---- the list of the day -----------------------------------------------------
 
 const find = t => S.clips.findIndex(c => t >= c.start && t < c.start + c.length);
-// today, or the day that has just ended
-const current = () => S.day === dayOf(now()) || S.day === dayOf(now() - 300);
-const fresh = t => { const c = S.clips.at(-1); return !!c && current() && t >= c.start + c.length && now() - c.start - c.length < 240; };
+const fresh = t => { const c = S.clips.at(-1); return !!c && t >= c.start + c.length && now() - c.start - c.length < 240; };
 const following = t => S.clips.findIndex(c => c.start + c.length > t);
 
-function take(d) {
-	S.start = d.start; S.end = d.end;
-	S.clips = d.clips.map(([id, start, length, moved, copied]) => ({ id, start, length, moved, copied }));
+// The timeline does not stop at midnight: the day on the screen and the ones beside it
+// are one list, and the date follows the line.
+const days = new Map(), coming = new Set();
+const loaded = t => [...days.values()].some(d => t >= d.start && t < d.end);
+const oldest = () => Math.min(S.start || Infinity, S.cam?.first ?? Infinity);
+
+function marks(d, clips) {
+	const all = [...clips.filter(c => c.moved).map(c => [c.start, c.start + c.length]), ...d.movement].sort((a, b) => a[0] - b[0]), out = [];
+	for (const m of all) { const l = out.at(-1); if (l && m[0] <= l[1] + 5) l[1] = Math.max(l[1], m[1]); else out.push([...m]); }
+	return out;
+}
+const clipsOf = d => d.clips.map(([id, start, length, moved, copied]) => ({ id, start, length, moved, copied }));
+
+function join() {
+	const list = [-1, 0, 1].map(n => days.get(shift(S.day, n))).filter(Boolean);
+	S.start = list[0]?.start ?? S.start; S.end = list.at(-1)?.end ?? S.end; S.zero = days.get(S.day)?.start ?? S.start;
+	S.clips = list.flatMap(clipsOf);
 	// each video ends where the next begins
 	S.clips.forEach((c, i) => { const n = S.clips[i + 1]; if (n && c.start + c.length > n.start) c.length = Math.max(1, n.start - c.start); });
-	const all = [...S.clips.filter(c => c.moved).map(c => [c.start, c.start + c.length]), ...d.movement].sort((a, b) => a[0] - b[0]);
+	S.moves = marks({ movement: list.flatMap(d => d.movement) }, S.clips);
 	S.bars = [];
 	for (const c of S.clips) { const l = S.bars.at(-1), e = c.start + c.length; if (l && c.start <= l[1] + 2) l[1] = e; else S.bars.push([c.start, e]); }
 	S.copies = [];
 	for (const c of S.clips) if (c.copied) { const l = S.copies.at(-1), e = c.start + c.length; if (l && c.start <= l[1] + 2) l[1] = e; else S.copies.push([c.start, e]); }
 	$('copied').hidden = !S.copies.length;
-	S.moves = [];
-	for (const m of all) { const l = S.moves.at(-1); if (l && m[0] <= l[1] + 5) l[1] = Math.max(l[1], m[1]); else S.moves.push([...m]); }
 	if (S.clip) S.clip = S.clips.find(c => c.id === S.clip.id) || S.clip;
+}
+
+const fetchDay = (cam, day) => api(`day?cam=${cam.key}&date=${day}`);
+
+// the date of the moment in the middle, and the days that can be seen around it
+function follow(at) {
+	if (!S.cam || !S.day || S.opening) return;
+	const day = dayOf(at);
+	if (day !== S.day) {
+		S.day = day; $('date').value = day;
+		for (const d of days.keys()) if (d < shift(day, -1) || d > shift(day, 1)) days.delete(d);
+		join();
+	}
+	const far = S.zoom / 2 + 3600, first = dayOf(Math.max(at - far, oldest())), last = dayOf(Math.min(at + far, now()));
+	for (const d of new Set([day, first, last])) {
+		const cam = S.cam, ask = S.ask, key = `${cam.key} ${d}`;
+		if (days.has(d) || coming.has(key) || d < first || d > last) continue;
+		coming.add(key);
+		fetchDay(cam, d).then(data => {
+			coming.delete(key);
+			if (ask !== S.ask || cam.key !== S.cam.key || d < shift(S.day, -1) || d > shift(S.day, 1)) return;
+			days.set(d, data); join(); draw();
+		}, () => setTimeout(() => coming.delete(key), 5000));
+	}
 }
 
 async function openDay(day, at, exact = false) {
 	const ask = ++S.ask;
 	stopLive();
-	S.day = day; $('date').value = day;
+	S.opening = true; S.day = day; $('date').value = day;
 	hold(); busy(true); say('');
 	let d;
-	try { d = await api(`day?cam=${S.cam.key}&date=${day}`); } catch { if (ask === S.ask) { busy(false); say(T('app')); } return; }
+	try { d = await fetchDay(S.cam, day); } catch { if (ask === S.ask) { S.opening = false; busy(false); say(T('app')); } return; }
 	if (ask !== S.ask) return;
-	busy(false);
-	S.clip = null; take(d);
-	if (!S.clips.length) { S.at = Math.max(S.start, Math.min(at ?? S.start + 43200, S.end)); say(S.cam.error ? T(WORDS.en[S.cam.error] ? S.cam.error : 'failed') : T('nothing')); draw(); return; }
-	const last = S.clips.at(-1);
-	seek(at ?? last.start, exact);
+	S.opening = false; busy(false);
+	S.clip = null; days.clear(); days.set(day, d); join();
+	if (!S.clips.length) { S.at = Math.max(S.start, Math.min(at ?? S.start + 43200, S.end - 1, Math.max(S.start, now()))); say(S.cam.error ? T(WORDS.en[S.cam.error] ? S.cam.error : 'failed') : T('nothing')); draw(); return; }
+	seek(Math.max(S.start, Math.min(at ?? S.clips.at(-1).start, S.end - 1)), exact);
 }
 
 async function refresh() {
@@ -99,9 +132,11 @@ async function refresh() {
 		[...$('cams').children].forEach((b, i) => { b.classList.toggle('bad', !!S.cams[i].error); b.title = S.cams[i].error ? T(WORDS.en[S.cams[i].error] ? S.cams[i].error : 'failed') : ''; });
 		const g = n => (n / 1e9).toLocaleString(lang, { maximumFractionDigits: n < 1e10 ? 1 : 0 }) + ' GB';
 		$('diskline').textContent = !s.disk ? '' : s.disk.error ? T(s.disk.error) : `${T('disk')}: ${g(s.disk.videos)} (${g(s.disk.free)} ${T('free')})`;
-		if (S.cam && current() && !S.live) {
-			const ask = S.ask, empty = !S.clips.length, d = await api(`day?cam=${S.cam.key}&date=${S.day}`);
-			if (ask === S.ask) { take(d); if (empty && S.clips.length) { say(''); seek(S.clips.at(-1).start); }
+		// today, and the day that has just ended
+		for (const day of new Set([dayOf(now() - 300), dayOf(now())])) {
+			if (!S.cam || S.live || S.opening || !days.has(day)) continue;
+			const ask = S.ask, empty = !S.clips.length, d = await fetchDay(S.cam, day);
+			if (ask === S.ask && days.has(day)) { days.set(day, d); join(); if (empty && S.clips.length) { say(''); seek(S.clips.at(-1).start); }
 				// what was missing has arrived
 				else if (!S.clip && !drag && find(S.at) >= 0) seek(S.at);
 				draw(); }
@@ -137,7 +172,10 @@ function unload(v) { delete v.dataset.id; v.removeAttribute('src'); v.load(); }
 
 function seek(t, exact = true) {
 	stopLive();
-	t = Math.max(S.start, Math.min(t, S.end - 1));
+	t = Math.max(oldest(), Math.min(t, Math.max(now(), S.start)));
+	if (!loaded(t)) { S.at = t; openDay(dayOf(t), t, exact); return; }
+	// a day that was still coming is no longer wanted
+	if (S.opening) { S.opening = false; S.ask++; busy(false); follow(t); }
 	let i = find(t);
 	if (i < 0 && !exact) { i = following(t); if (i >= 0) t = S.clips[i].start; }
 	// the last minute or two is not in the list yet, and each camera has its own
@@ -181,7 +219,7 @@ async function failed(v) {
 	delete v.dataset.id;
 	v.pause(); busy(true);
 	let r;
-	try { r = await api(`why/${c.id}?said=${encodeURIComponent(said)}`); } catch { r = { error: 'app' }; }
+	try { r = await api(`why/${c.id}?said=${encodeURIComponent(said)}`); } catch (e) { r = { error: e.message === '404' ? 'gap' : 'app' }; }  // 404: the camera has deleted it
 	if (S.clip !== c || S.cam !== cam) return;
 	if (!r.error && small() && !S.nosmall.has(cam.key)) { S.nosmall.add(cam.key); seek(S.at); return; }
 	// the picture may be good, and the file or its sound not
@@ -249,8 +287,7 @@ function stopLive() {
 
 function goLive() {
 	if (!S.cam?.live || S.live) return;
-	hold(); S.want = false; S.live = true; S.ask++;
-	if (S.day !== dayOf(now())) { S.day = dayOf(now()); $('date').value = S.day; const ask = S.ask; api(`day?cam=${S.cam.key}&date=${S.day}`).then(d => { if (ask === S.ask) { take(d); draw(); } }).catch(() => {}); }
+	hold(); S.want = false; S.live = true; S.ask++; S.opening = false;
 	const v = $('l'), Source = window.ManagedMediaSource || window.MediaSource;
 	front.hidden = true; v.hidden = false; v.muted = S.muted; busy(true); say(''); icons(); draw();
 	let reason = '', names = null;
@@ -365,11 +402,13 @@ function draw() {
 	const w = line.clientWidth, h = line.clientHeight, k = devicePixelRatio || 1;
 	if (!w) return;
 	if (line.width !== Math.round(w * k) || line.height !== Math.round(h * k)) { line.width = Math.round(w * k); line.height = Math.round(h * k); }
-	const at = S.live ? now() : S.at, left = at - S.zoom / 2, x = t => (t - left) / S.zoom * w;
+	const at = S.live ? now() : S.at, left = at - S.zoom / 2;
+	follow(at);
+	const x = t => (t - left) / S.zoom * w;
 	pen.setTransform(k, 0, 0, k, 0, 0); pen.clearRect(0, 0, w, h);
 	const top = 30, tall = h - top - 12;
 	if (S.start) {
-		pen.fillStyle = css('--off'); pen.fillRect(Math.max(0, x(S.start)), top, Math.min(w, x(Math.min(S.end, now()))) - Math.max(0, x(S.start)), tall);
+		pen.fillStyle = css('--off'); pen.fillRect(Math.max(0, x(oldest())), top, Math.max(0, Math.min(w, x(now())) - Math.max(0, x(oldest()))), tall);
 		const bars = (list, colour, y, tallness) => { pen.fillStyle = colour; for (const [a, b] of list) { const p = x(a), q = x(b); if (q > 0 && p < w) pen.fillRect(p, y, Math.max(1.5, q - p), tallness); } };
 		bars(S.bars, css('--rec'), top, tall);
 		bars(S.moves, css('--mov'), top, tall);
@@ -378,17 +417,19 @@ function draw() {
 	const step = S.zoom > 40000 ? 10800 : S.zoom > 10000 ? 3600 : S.zoom > 2000 ? 600 : 60;
 	pen.font = '12px system-ui, sans-serif'; pen.textAlign = 'center';
 	// from midnight, so that the marks are at whole hours in every time zone
-	const zero = S.start || 0;
+	const zero = S.zero || 0;
 	for (let t = zero + Math.ceil((left - zero) / step) * step; t < left + S.zoom; t += step) {
-		pen.fillStyle = css('--line'); pen.fillRect(x(t), 22, 1, h - 34);
-		pen.fillStyle = css('--soft'); if (x(t) > 20 && x(t) < w - 20) pen.fillText(clock(t, false), x(t), 16);
+		// at midnight, the day that begins
+		const text = clock(t, false), night = text === '00:00';
+		pen.fillStyle = css(night ? '--soft' : '--line'); pen.fillRect(x(t), 22, night ? 2 : 1, h - 34);
+		pen.fillStyle = css(night ? '--text' : '--soft'); if (x(t) > 20 && x(t) < w - 20) pen.fillText(night ? parts(t, { day: '2-digit', month: '2-digit' }) : text, x(t), 16);
 	}
 	pen.fillStyle = css('--text'); pen.fillRect(w / 2 - 1, 20, 2, h - 26);
 	pen.beginPath(); pen.moveTo(w / 2 - 6, h - 1); pen.lineTo(w / 2 + 6, h - 1); pen.lineTo(w / 2, h - 9); pen.fill();
 	$('when').textContent = S.start ? (S.live ? clock(now()) : `${parts(S.at, { day: '2-digit', month: '2-digit' })} ${clock(S.at)}`) : '';
 	const seen = (S.live ? $('l') : front).videoHeight;
 	$('tag').textContent = (S.live ? T('live') : S.clip ? `${T('recording')} · ${T(S.clip.copied ? 'copy' : 'card')}` : '') + (seen && (S.live || S.clip) ? ` · ${seen}p` : '');
-	line.setAttribute('aria-valuenow', Math.round(at - S.start || 0)); line.setAttribute('aria-valuetext', clock(at));
+	line.setAttribute('aria-valuenow', Math.round(at - S.zero || 0)); line.setAttribute('aria-valuetext', clock(at));
 	line.setAttribute('aria-valuemin', 0); line.setAttribute('aria-valuemax', 86400);
 	const save = $('save');
 	if (S.clip && !S.live) { save.href = `api/clip/${S.clip.id}.mp4?download`; save.setAttribute('download', ''); save.removeAttribute('aria-disabled'); save.tabIndex = 0; } else { save.removeAttribute('href'); save.setAttribute('aria-disabled', 'true'); }
@@ -405,7 +446,7 @@ line.addEventListener('pointermove', e => {
 	const d = e.clientX - drag.x;
 	if (!drag.moved && Math.abs(d) < 5) return;
 	if (!drag.moved) { drag.moved = true; stopLive(); hold(); say(''); }
-	S.at = Math.max(S.start, Math.min(drag.from - d / line.clientWidth * S.zoom, Math.min(S.end - 1, now())));
+	S.at = Math.max(oldest(), Math.min(drag.from - d / line.clientWidth * S.zoom, now()));
 	draw();
 });
 const drop = e => {
@@ -424,7 +465,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 
 function setZoom(z) { S.zoom = z; remember('zoom', z); [...$('zoom').children].forEach((b, i) => b.setAttribute('aria-pressed', ZOOMS[i][0] === z)); draw(); }
 function choose(c, at) {
-	S.cam = c; remember('cam', c.key); S.clip = null; S.clips = []; S.bars = []; S.moves = [];
+	S.cam = c; remember('cam', c.key); S.clip = null; S.clips = []; S.bars = []; S.moves = []; S.copies = []; days.clear();
 	stopLive(); unload(front); unload(rear);
 	[...$('cams').children].forEach((b, i) => b.setAttribute('aria-pressed', S.cams[i].key === c.key));
 	$('live').hidden = !c.live;
@@ -443,9 +484,23 @@ const step = n => {
 	// from the newest video there is only live to go to
 	if (n > 0 && S.clip && S.clip === S.clips.at(-1) && fresh(t + n)) onward(); else seek(t + n, false);
 };
-function jump(dir) {
+const pick = (list, dir, t) => dir > 0 ? list.find(m => m[0] > t + 1) : list.findLast(m => m[0] < t - 3);
+async function jump(dir) {
 	const t = S.live ? now() : S.at;
-	const m = dir > 0 ? S.moves.find(m => m[0] > t + 1) : S.moves.findLast(m => m[0] < t - 3);
+	let m = pick(S.moves, dir, t);
+	// not in the days that are here: look in the next ones, up to a week
+	const ask = S.ask, limit = dayOf(dir > 0 ? now() : oldest());
+	for (let n = 1; !m && n <= 7; n++) {
+		const day = shift(S.day, n * dir);
+		if (dir > 0 ? day > limit : day < limit) break;
+		if (days.has(day)) continue;
+		busy(true);
+		let d;
+		try { d = await fetchDay(S.cam, day); } catch { break; }
+		if (ask !== S.ask || (S.live ? now() : S.at) < t - 1 || (S.live ? now() : S.at) > t + 30) return;
+		m = pick(marks(d, clipsOf(d)), dir, t);
+	}
+	busy(false);
 	if (m) seek(m[0], false); else { say(T('nomove')); setTimeout(() => { if ($('note').textContent === T('nomove')) say(''); }, 2500); }
 }
 $('prev').onclick = () => jump(-1); $('next').onclick = () => jump(1);

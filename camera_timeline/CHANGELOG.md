@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- The timeline no longer stops at midnight: dragging, −10 / +10 and the motion buttons go on to the
+  day before or after, and the date changes by itself. Midnight is marked with the date
+- A video that the camera has already deleted says "Nothing recorded at this time" instead of
+  "The app isn't responding"
+
 ## 0.4.0
 
 - A version without Home Assistant, in a Docker container with its own sign-in, such as on a

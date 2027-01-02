@@ -4,7 +4,7 @@
 
 Go back in time on your cameras with [yi-hack](https://github.com/roleoroleo) or
 [Dafang](https://github.com/candidotsa/Xiaomi-Dafang-Hacks) firmware, as in the original app: drag
-the timeline to any moment of the day, and the recording plays from there.
+the timeline to any moment, from one day to the next, and the recording plays from there.
 
 <p>
   <img src="images/desktop.png" alt="The timeline of a simulated camera, with motion marks and copies" width="64%">
